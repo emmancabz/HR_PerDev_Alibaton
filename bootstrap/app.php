@@ -27,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) use ($isGateway): void {
         if ($isGateway) {
+            $middleware->trustProxies(at: '*');
             $middleware->web(append: [
                 \App\Http\Middleware\HandleInertiaRequests::class,
                 \App\Http\Middleware\ApplySecurityHeaders::class,
@@ -38,6 +39,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'role' => \App\Http\Middleware\EnsureUserHasRole::class,
+            'permission' => \App\Http\Middleware\EnsureRolePermission::class,
             'recent-auth' => \App\Http\Middleware\EnsureRecentAuthentication::class,
             'internal.service' => \App\Http\Middleware\VerifyInternalServiceRequest::class,
             'persona' => \App\Http\Middleware\EnsureUserPersona::class,

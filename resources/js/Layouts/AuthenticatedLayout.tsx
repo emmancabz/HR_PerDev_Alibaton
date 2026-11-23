@@ -44,7 +44,7 @@ import {
 import { Children, KeyboardEvent, PropsWithChildren, ReactNode, RefObject, createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-type AppUserRole = 'admin' | 'hr' | 'user';
+type AppUserRole = 'super_admin' | 'admin' | 'hr' | 'user';
 type UserPersona = 'trainee' | 'employee' | 'supervisor' | 'manager';
 
 
@@ -755,6 +755,17 @@ const competencyChildren: NavChild[] = [
     { label: 'Analytics', workspace: 'Analytics' },
 ];
 
+const superAdminNavItems: NavItem[] = [
+    { label: 'Dashboard', icon: LayoutGrid, routeName: 'super-admin.dashboard' },
+    { label: 'User Management', icon: Users, routeName: 'super-admin.users.index' },
+    { label: 'Roles & Permissions', icon: ShieldCheck, routeName: 'super-admin.roles.index' },
+    { label: 'Security Center', icon: ShieldCheck, routeName: 'super-admin.security.index' },
+    { label: 'Audit Logs', icon: ShieldCheck, routeName: 'super-admin.audit.index' },
+    { label: 'System Health', icon: ShieldCheck, routeName: 'super-admin.health.index' },
+    { label: 'System Settings', icon: ShieldCheck, routeName: 'super-admin.settings.index' },
+    { label: 'P&D Module Overview', icon: ShieldCheck, routeName: 'super-admin.modules.index' },
+];
+
 const adminNavItems: NavItem[] = [
     { label: 'Dashboard', icon: LayoutGrid, routeName: 'admin.dashboard' },
     {
@@ -965,8 +976,9 @@ const managerNavItems: NavItem[] = [...learnerBaseNavItems, teamPerformanceNav, 
 
 function resolveNavItems(role: unknown, persona?: unknown): NavItem[] {
     const normalizedRole: AppUserRole =
-        role === 'admin' || role === 'hr' || role === 'user' ? role : 'user';
+        role === 'super_admin' || role === 'admin' || role === 'hr' || role === 'user' ? role : 'user';
 
+    if (normalizedRole === 'super_admin') return superAdminNavItems;
     if (normalizedRole === 'admin') return adminNavItems;
     if (normalizedRole === 'hr') return hrNavItems;
 
@@ -1003,6 +1015,7 @@ function readHash(): string {
 }
 
 function roleLabel(role: unknown, persona?: unknown): string {
+    if (role === 'super_admin') return 'Super Admin';
     if (role === 'admin') return 'Admin';
     if (role === 'hr') return 'HR';
     if (persona === 'trainee') return 'Trainee';
@@ -1973,9 +1986,10 @@ export default function Authenticated({
     }, [activeModule, breadcrumbDetails, currentHash, page.url]);
 
     const currentRoleLabel = roleLabel(user.role, user.persona);
-    const isDashboardRoute = Boolean(route().current('admin.dashboard') || route().current('hr.dashboard') || route().current('user.dashboard'));
+    const isDashboardRoute = Boolean(route().current('super-admin.dashboard') || route().current('admin.dashboard') || route().current('hr.dashboard') || route().current('user.dashboard'));
     const liveGreeting = useMemo(() => greetingForTime(now, timeZone), [now, timeZone]);
     const dashboardTitle =
+        user.role === 'super_admin' ? 'Super Admin Dashboard' :
         user.role === 'admin' ? 'Admin Dashboard' :
             user.role === 'hr' ? 'HR Dashboard' :
                 'Dashboard';
@@ -3176,6 +3190,7 @@ export default function Authenticated({
                                                     <CheckCheck className="h-3.5 w-3.5" />
                                                     Mark all read
                                                 </button>
+                                                {user.role !== 'super_admin' && (
                                                 <button
                                                     type="button"
                                                     onClick={() => {
@@ -3191,6 +3206,7 @@ export default function Authenticated({
                                                 >
                                                     Preferences
                                                 </button>
+                                                )}
                                             </div>
                                             <div className="border-t border-slate-100 px-4 py-2 text-[10px] text-slate-400">
                                                 {notificationError || (notificationGeneratedAt ? `Last refreshed ${new Date(notificationGeneratedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Notifications refresh automatically every minute.')}
@@ -3297,6 +3313,7 @@ export default function Authenticated({
                                                 </div>
                                             </div>
                                             <div className="p-1.5">
+                                                {user.role !== 'super_admin' && (
                                                 <Link
                                                     href={
                                                         user.role === 'user'
@@ -3310,6 +3327,7 @@ export default function Authenticated({
                                                     <UserRound className="h-4 w-4 text-slate-400" />
                                                     <span>Profile</span>
                                                 </Link>
+                                                )}
                                                 <Link
                                                     href={route('security.mfa')}
                                                     role="menuitem"

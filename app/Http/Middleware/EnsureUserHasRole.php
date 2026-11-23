@@ -26,6 +26,10 @@ class EnsureUserHasRole
         $expectedRole = UserRole::tryFrom($role);
 
         if (! $expectedRole || $user->role !== $expectedRole) {
+            if ($request->expectsJson()) {
+                abort(403);
+            }
+
             return $this->redirectToOwnedDashboard($user->role);
         }
 
