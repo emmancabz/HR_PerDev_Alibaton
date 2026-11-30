@@ -28,6 +28,7 @@ class PerformanceWorkflowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['performance.review_demo_date' => null]);
 
         $this->admin = $this->makePerson('admin-1', 'admin@example.test', UserRole::Admin, true);
         $this->manager = $this->makePerson('manager-1', 'manager@example.test', UserRole::User, true);
@@ -129,19 +130,29 @@ class PerformanceWorkflowTest extends TestCase
         ]);
     }
 
-    public function test_hr_operational_access_does_not_grant_admin_configuration_authority(): void
+    public function test_configuration_is_available_to_hr_but_not_ordinary_users(): void
     {
         $hr = $this->makePerson('hr-1', 'hr@example.test', UserRole::HR, false);
 
-        $response = $this->actingAs($hr)->putJson('/performance/api/configuration', [
+        $payload = [
             'cycles' => [],
             'reviewTemplates' => [],
             'goalTemplates' => [],
             'goals' => [],
             'assignments' => [],
-        ]);
+        ];
 
-        $response->assertForbidden();
+        $this->actingAs($hr)
+            ->putJson('/performance/api/configuration', $payload)
+            ->assertOk();
+
+        $this->actingAs($this->manager)
+            ->putJson('/performance/api/configuration', $payload)
+            ->assertForbidden();
+
+        $this->actingAs($this->employee)
+            ->putJson('/performance/api/configuration', $payload)
+            ->assertForbidden();
     }
 
     public function test_assigned_evaluator_can_submit_and_server_recalculates_rating(): void

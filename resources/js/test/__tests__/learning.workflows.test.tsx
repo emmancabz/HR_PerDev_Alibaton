@@ -6,6 +6,7 @@ import { encodeWorkspaceHash } from "@/workspaceNavigation";
 import AdminLearning from "../../Pages/AdminLearning";
 
 const client = vi.hoisted(() => ({
+    peekState: vi.fn(),
     state: vi.fn(),
     create: vi.fn(),
     createWorkingDraft: vi.fn(),
@@ -79,7 +80,9 @@ async function coursesWorkspace() {
 
 describe("final HR to Admin to LMS Learning workflow", () => {
     beforeEach(() => {
-        vi.clearAllMocks();
+        vi.resetAllMocks();
+        client.peekState.mockReturnValue(null);
+        client.state.mockResolvedValue(adminState);
         window.location.hash = encodeWorkspaceHash("Courses");
     });
 
@@ -91,7 +94,7 @@ describe("final HR to Admin to LMS Learning workflow", () => {
             courses: [{ ...reviewCourse, id: "course-new", code: "LRN-2026-010", title: "", status: "Draft", draftVersionId: "version-new", draftDetail: created, sourceReview: null }],
         };
         client.create.mockResolvedValue({ versionId: "version-new", courseId: "course-new", code: "LRN-2026-010" });
-        client.state.mockResolvedValue(fresh);
+        client.state.mockResolvedValueOnce(hrState).mockResolvedValue(fresh);
         render(<AdminLearning initialLearningState={hrState} />);
         await user.click(screen.getByRole("button", { name: "New Course" }));
         await waitFor(() => expect(client.create).toHaveBeenCalledTimes(1));
@@ -169,6 +172,7 @@ describe("final HR to Admin to LMS Learning workflow", () => {
             }],
         };
         client.sourceReview.mockResolvedValue(adminState);
+        client.state.mockResolvedValue(staleState);
         render(<AdminLearning initialLearningState={staleState} />);
         await user.click(screen.getByRole("button", { name: "Open Operational handover" }));
         await user.click(screen.getByRole("button", { name: "Refresh Source Review" }));

@@ -6,6 +6,7 @@ import { encodeWorkspaceHash } from "@/workspaceNavigation";
 import AdminLearning from "../../Pages/AdminLearning";
 
 const client = vi.hoisted(() => ({
+    peekState: vi.fn(),
     state: vi.fn(),
     create: vi.fn(),
     createWorkingDraft: vi.fn(),
@@ -207,7 +208,9 @@ async function navigateWorkspace(workspace: string) {
 
 describe("Learning state and final Admin overview", () => {
     beforeEach(() => {
-        vi.clearAllMocks();
+        vi.resetAllMocks();
+        client.peekState.mockReturnValue(null);
+        client.state.mockResolvedValue(emptyState);
         window.location.hash = encodeWorkspaceHash("Overview");
     });
 
@@ -284,6 +287,7 @@ describe("Learning state and final Admin overview", () => {
     });
 
     it("opens Learning details in centered modals instead of side drawers", async () => {
+        client.state.mockResolvedValue(populatedState);
         const user = userEvent.setup();
         render(<AdminLearning initialLearningState={populatedState} />);
 
@@ -336,7 +340,8 @@ describe("Learning state and final Admin overview", () => {
             ...hrState,
             courses: [{ ...hrState.courses[0], draftDetail: correctedDraft }],
         };
-        client.state.mockResolvedValueOnce(correctedState);
+        client.state.mockResolvedValueOnce(hrState)
+            .mockResolvedValueOnce(correctedState);
         const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
         render(<AdminLearning initialLearningState={hrState} />);
         await navigateWorkspace("Courses");

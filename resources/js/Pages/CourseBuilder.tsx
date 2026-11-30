@@ -2435,6 +2435,48 @@ function Review({ draft, errors }: any) {
 
             <section className="rounded-xl border border-slate-200 bg-white">
                 <div className="border-b border-slate-200 px-4 py-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <h3 className="text-sm font-bold text-slate-900">Learner LMS delivery</h3>
+                            <p className="mt-1 text-xs text-slate-500">
+                                Admin publication sends this exact governed version into the learner LMS. Publication does not auto-enroll learners.
+                            </p>
+                        </div>
+                        <span className="rounded-full bg-amber-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                            After Admin publication
+                        </span>
+                    </div>
+                </div>
+                <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
+                    <LmsDeliveryLine
+                        label="Course Catalog"
+                        value={draft.audience.catalogVisibility === "Eligible users may self-enroll" ? "Eligible learners can self-enroll" : draft.audience.catalogVisibility === "Assigned only" ? "Hidden until formally assigned" : "Unlisted from learner catalog"}
+                    />
+                    <LmsDeliveryLine
+                        label="Assigned Learning"
+                        value="Appears after HR/Admin creates an explicit learner assignment"
+                    />
+                    <LmsDeliveryLine
+                        label="My Courses / Progress"
+                        value="Appears after assignment or eligible self-enrollment"
+                    />
+                    <LmsDeliveryLine
+                        label="Recommended Learning"
+                        value="Appears only when a learner-specific development recommendation is linked"
+                    />
+                    <LmsDeliveryLine
+                        label="Assessments"
+                        value={`${knowledgeChecks.length} configured module knowledge check${knowledgeChecks.length === 1 ? "" : "s"}`}
+                    />
+                    <LmsDeliveryLine
+                        label="Certificates"
+                        value={draft.completion.issueCertificate ? "Certificate may be issued after governed completion" : "No certificate configured"}
+                    />
+                </div>
+            </section>
+
+            <section className="rounded-xl border border-slate-200 bg-white">
+                <div className="border-b border-slate-200 px-4 py-3">
                     <h3 className="text-sm font-bold text-slate-900">Source documents</h3>
                 </div>
                 <div className="divide-y divide-slate-100">
@@ -2467,6 +2509,15 @@ function Review({ draft, errors }: any) {
                     </ul>
                 </div>
             )}
+        </div>
+    );
+}
+
+function LmsDeliveryLine({ label, value }: { label: string; value: string }) {
+    return (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <p className="text-xs font-semibold text-slate-500">{label}</p>
+            <p className="mt-1 text-sm font-bold leading-5 text-slate-900">{value}</p>
         </div>
     );
 }
@@ -2508,7 +2559,7 @@ function SubmitCourse({ draft, errors, workflow, busy }: any) {
                         <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" />
                         <h3 className="mt-3 text-lg font-extrabold text-slate-950">Ready for Admin review</h3>
                         <p className="mt-2 text-sm text-slate-600">
-                            Submit the completed course for source review and publication approval.
+                            Submit the completed course for source review and publication approval. After Admin publishes, the exact governed version is delivered to the learner LMS according to its audience and catalog settings; learner assignment remains explicit.
                         </p>
                         <button
                             className={`${primary} mt-5`}

@@ -401,6 +401,45 @@ class LearningWorkflowTest extends TestCase
         ]);
     }
 
+    public function test_hr_linked_recommendation_and_published_course_are_exposed_to_the_correct_learner_lms_state(): void
+    {
+        [$hr, $adminPublisher, $otherAdmin] = $this->actors();
+        $learner = $this->learner('Recommended');
+        $otherLearner = $this->learner('OtherRecommendation');
+        $published = $this->publish($hr, $adminPublisher, $otherAdmin);
+
+        $requestId = app(LearningRequestService::class)->receive($hr, [
+            'sourceRecommendationId' => 'rec-lms-state-1',
+            'personnelKey' => $learner->personnel_key,
+            'sourceAssessmentId' => 'assessment-lms-state-1',
+            'sourceAssessmentVersion' => 1,
+            'competencyId' => 'comp-lms-state-1',
+            'competencyVersion' => 1,
+            'competencyName' => 'Operational Handover',
+            'requiredLevel' => 3,
+            'validatedLevel' => 2,
+            'title' => 'Strengthen operational handover',
+            'note' => 'Review the published handover course before reassessment.',
+            'recommendedByName' => 'Competency Reviewer',
+        ]);
+        app(LearningRequestService::class)->act($hr, $requestId, 'Triage', []);
+        app(LearningRequestService::class)->act($hr, $requestId, 'Link Course', [
+            'courseId' => $published->course_id,
+            'courseVersionId' => $published->id,
+        ]);
+
+        $learnerState = app(LearningCourseService::class)->state($learner->fresh());
+        $otherState = app(LearningCourseService::class)->state($otherLearner->fresh());
+
+        $this->assertCount(1, $learnerState['recommendations']);
+        $this->assertSame($requestId, $learnerState['recommendations'][0]['id']);
+        $this->assertSame($published->id, $learnerState['recommendations'][0]['linked_course_version_id']);
+        $this->assertSame('Operational Handover', $learnerState['recommendations'][0]['related_competency']);
+        $this->assertTrue(collect($learnerState['catalog'])->contains(fn (array $course) => $course['publishedVersionId'] === $published->id));
+        $this->assertCount(0, $otherState['recommendations']);
+        $this->assertSame(0, LearningAssignment::where('learner_id', $learner->id)->count(), 'A recommendation must not auto-enroll the learner.');
+    }
+
     public function test_linking_recommendation_does_not_resolve_it_or_modify_competency(): void
     {
         [$admin,$reviewer,$publisher]=$this->actors();$learner=$this->learner('A');$v1=$this->publish($admin,$reviewer,$publisher);$id=app(LearningRequestService::class)->receive($admin,['sourceRecommendationId'=>'rec-2','personnelKey'=>$learner->personnel_key,'sourceAssessmentId'=>'final-1','sourceAssessmentVersion'=>4,'competencyId'=>'comp-1','competencyVersion'=>2,'competencyName'=>'Safety','requiredLevel'=>3,'validatedLevel'=>2,'title'=>'Develop safety','note'=>'Human review required','recommendedByName'=>'Reviewer']);app(LearningRequestService::class)->act($admin,$id,'Triage',[]);app(LearningRequestService::class)->act($admin,$id,'Link Course',['courseId'=>$v1->course_id,'courseVersionId'=>$v1->id]);

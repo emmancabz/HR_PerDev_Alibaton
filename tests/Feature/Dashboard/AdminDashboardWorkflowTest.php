@@ -75,23 +75,100 @@ class AdminDashboardWorkflowTest extends TestCase
             'updated_at' => now(),
         ]);
 
+        // The initial page intentionally renders without blocking on metrics.
         $this->actingAs($admin)
             ->get(route('admin.dashboard'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('AdminDashboard')
                 ->where('userName', $admin->name)
-                ->where('dashboard.stats.activeWorkforce', 3)
-                ->where('dashboard.stats.performanceActions', 1)
-                ->where('dashboard.performance.cycleName', 'Dashboard Current Cycle')
-                ->where('dashboard.performance.calibration', 1)
-                ->has('dashboard.performanceSeries')
-                ->has('dashboard.needsAttention')
-                ->has('dashboard.development')
-                ->has('dashboard.upcoming')
-                ->has('dashboard.recentActivities')
-                ->has('dashboard.workforceByDepartment')
+                ->missing('dashboard')
             );
+
+        // Live dashboard metrics are retrieved through the asynchronous API.
+        $this->actingAs($admin)
+            ->getJson('/api/dashboard-state')
+            ->assertOk()
+            ->assertJsonPath('data.kind', 'admin')
+            ->assertJsonPath('data.dashboard.stats.activeWorkforce', 3)
+            ->assertJsonPath('data.dashboard.stats.performanceActions', 1)
+            ->assertJsonPath('data.dashboard.performance.cycleName', 'Dashboard Current Cycle')
+            ->assertJsonPath('data.dashboard.performance.calibration', 1)
+            ->assertJsonStructure([
+                'data' => [
+                    'dashboard' => [
+                        'performanceSeries',
+                        'needsAttention',
+                        'development',
+                        'upcoming',
+                        'recentActivities',
+                        'workforceByDepartment',
+                    ],
+                ],
+            ]);
+    }
+
+
+
+    public function test_dashboard_cache_is_role_separated_and_generation_aware(): void
+    {
+        $admin = $this->person(
+            'cache-admin', UserRole::Admin,
+            'Administration', 'Administrator'
+        );
+
+        $hr = $this->person(
+            'cache-hr', UserRole::HR,
+            'Human Resources', 'HR Officer'
+        );
+
+        $originalEnvironment = app()->environment();
+
+        config(['cache.default' => 'array']);
+
+        try {
+            app()->instance('env', 'production');
+
+            $controller = app(\App\Http\Controllers\DashboardController::class);
+            $method = new \ReflectionMethod($controller, 'adminDashboardState');
+
+            $adminState = $method->invoke($controller, $admin, false);
+            $hrState = $method->invoke($controller, $hr, true);
+
+            $adminCount = $adminState['stats']['activeWorkforce'];
+            $hrCount = $hrState['stats']['activeWorkforce'];
+
+            $this->assertGreaterThan($hrCount, $adminCount);
+
+            $this->person(
+                'cache-new-employee', UserRole::User,
+                'Operations', 'Crane Operator'
+            );
+
+            $cachedAdmin = $method->invoke($controller, $admin, false);
+            $cachedHr = $method->invoke($controller, $hr, true);
+
+            $this->assertSame(
+                $adminCount, $cachedAdmin['stats']['activeWorkforce']
+            );
+            $this->assertSame(
+                $hrCount, $cachedHr['stats']['activeWorkforce']
+            );
+
+            \App\Support\ReadModelCache::bump('dashboard');
+
+            $freshAdmin = $method->invoke($controller, $admin, false);
+            $freshHr = $method->invoke($controller, $hr, true);
+
+            $this->assertSame(
+                $adminCount + 1, $freshAdmin['stats']['activeWorkforce']
+            );
+            $this->assertSame(
+                $hrCount + 1, $freshHr['stats']['activeWorkforce']
+            );
+        } finally {
+            app()->instance('env', $originalEnvironment);
+        }
     }
 
     private function person(string $key, UserRole $role, string $department, string $position): User

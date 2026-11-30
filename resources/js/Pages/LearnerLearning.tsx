@@ -287,10 +287,9 @@ export default function LearnerLearning({
                 )}
                 {!player && tab === "Recommended Learning" && (
                     <RecommendedLearning
-                        rows={(state as any).recommendations ?? (state as any).recommended_learning ?? (state as any).recommendedLearning ?? []}
-                        open={openPlayer}
-                        enroll={selfEnroll}
-                        loading={loading}
+                        rows={state.recommendations}
+                        catalog={state.catalog}
+                        viewCatalog={() => selectTab("Course Catalog")}
                     />
                 )}
                 {!player && tab === "Learning Progress" && (
@@ -691,7 +690,13 @@ function AssignedLearning({ rows, open, loading }: any) {
     );
 }
 
-function RecommendedLearning({ rows }: any) {
+function RecommendedLearning({ rows, catalog, viewCatalog }: any) {
+    const catalogVersionIds = new Set(
+        (catalog ?? [])
+            .map((row: any) => String(row?.publishedVersionId ?? row?.published_version_id ?? ""))
+            .filter(Boolean),
+    );
+
     return (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <header className="border-b border-slate-100 px-5 py-5">
@@ -702,33 +707,31 @@ function RecommendedLearning({ rows }: any) {
                     Optional learning for your growth
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
-                    Recommendations do not become mandatory or enroll you automatically.
+                    Learner-specific development recommendations stay optional until HR creates a formal assignment.
                 </p>
             </header>
 
             {rows.length ? (
                 <div className="grid gap-4 p-5 lg:grid-cols-2">
                     {rows.map((row: any, index: number) => {
-                        const status = firstText(row.status, row.display_status) || 'Not Started';
-                        const title = firstText(row.title, row.course_title) || 'Recommended learning';
+                        const status = firstText(row.status, row.display_status) || "New";
+                        const title = firstText(row.title, row.course_title, row.recommendation_title) || "Recommended learning";
                         const category = firstText(row.category, row.course_category);
-                        const duration = firstText(row.duration, row.duration_label);
+                        const durationMinutes = Number(row.duration_minutes ?? 0);
+                        const duration = firstText(row.duration, row.duration_label) || (durationMinutes > 0 ? `${durationMinutes} min` : "");
                         const modality = firstText(row.modality, row.delivery_mode);
-                        const description = firstText(row.description, row.summary, row.reason);
-                        const competency = firstText(row.related_competency, row.competency, row.skill_gap);
-                        const priority = firstText(row.priority);
-                        const source = firstText(row.source, row.recommended_by);
-                        const progress = Number(row.progress_percent ?? row.progress ?? 0);
-                        const safeProgress = Number.isFinite(progress)
-                            ? Math.max(0, Math.min(100, progress))
-                            : 0;
-                        const meta = [category, duration, modality].filter(Boolean).join(' · ');
+                        const description = firstText(row.description, row.summary, row.reason, row.recommendation_note);
+                        const competency = firstText(row.related_competency, row.competency, row.skill_gap, row.competency_name);
+                        const source = firstText(row.source, row.recommended_by, row.recommended_by_name);
+                        const linkedVersionId = firstText(row.linked_course_version_id, row.linkedCourseVersionId);
+                        const availableInCatalog = Boolean(linkedVersionId && catalogVersionIds.has(linkedVersionId));
+                        const meta = [category, duration, modality].filter(Boolean).join(" · ");
                         const normalizedStatus = status.toLowerCase();
-                        const statusClass = normalizedStatus.includes('progress')
-                            ? 'bg-sky-50 text-sky-700'
-                            : normalizedStatus.includes('complete')
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-amber-50 text-amber-700';
+                        const statusClass = normalizedStatus.includes("ready") || normalizedStatus.includes("link")
+                            ? "bg-sky-50 text-sky-700"
+                            : normalizedStatus.includes("defer")
+                              ? "bg-slate-100 text-slate-700"
+                              : "bg-amber-50 text-amber-700";
 
                         return (
                             <article
@@ -760,33 +763,31 @@ function RecommendedLearning({ rows }: any) {
 
                                 <div className="mt-4 grid gap-x-8 gap-y-2 text-xs sm:grid-cols-2">
                                     <p className="text-slate-500">
-                                        Related competency:{' '}
+                                        Related competency:{" "}
                                         <span className="font-bold text-slate-800">
-                                            {competency || 'Not provided'}
+                                            {competency || "Not provided"}
                                         </span>
                                     </p>
 
                                     <p className="text-slate-500">
-                                        Priority:{' '}
+                                        Recommended by:{" "}
                                         <span className="font-bold text-slate-800">
-                                            {priority || 'Not provided'}
-                                        </span>
-                                    </p>
-
-                                    <p className="text-slate-500">
-                                        Source:{' '}
-                                        <span className="font-bold text-slate-800">
-                                            {source || 'Not provided'}
-                                        </span>
-                                    </p>
-
-                                    <p className="text-slate-500">
-                                        Current progress:{' '}
-                                        <span className="font-bold text-slate-800">
-                                            {safeProgress}%
+                                            {source || "Authorized development workflow"}
                                         </span>
                                     </p>
                                 </div>
+
+                                {availableInCatalog && (
+                                    <div className="mt-4 flex justify-end border-t border-slate-100 pt-4">
+                                        <button
+                                            type="button"
+                                            className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#111827] px-4 text-sm font-semibold text-white transition hover:bg-black"
+                                            onClick={viewCatalog}
+                                        >
+                                            View in Course Catalog
+                                        </button>
+                                    </div>
+                                )}
                             </article>
                         );
                     })}
@@ -801,7 +802,7 @@ function RecommendedLearning({ rows }: any) {
                             No recommended learning available right now
                         </h3>
                         <p className="mt-2 text-sm leading-6 text-slate-500">
-                            Learner-specific recommendations will appear here when recommendation data is available for your account.
+                            Learner-specific recommendations will appear here when an authorized development recommendation exists for your personnel record.
                         </p>
                     </div>
                 </div>
