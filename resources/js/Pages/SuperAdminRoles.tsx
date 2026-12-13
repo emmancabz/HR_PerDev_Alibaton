@@ -89,12 +89,12 @@ export default function SuperAdminRoles() {
         <AuthenticatedLayout>
             <Head title="Roles & Permissions" />
 
-            <div className="space-y-6">
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="app-page app-page-enter space-y-5">
+                <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
                     <div className="flex items-center gap-3">
-                        <ShieldCheck className="h-7 w-7 text-slate-700" />
+                        <ShieldCheck className="h-7 w-7 text-amber-600" />
                         <div>
-                            <h1 className="text-2xl font-bold text-slate-900">
+                            <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
                                 Roles & Permissions
                             </h1>
                             <p className="mt-1 text-sm text-slate-500">
@@ -173,7 +173,7 @@ export default function SuperAdminRoles() {
                                                                         allowed: event.target.value === 'allow',
                                                                     });
                                                                 }}
-                                                                className="rounded-lg border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                                                                className="rounded-lg border-slate-300 text-sm focus:border-amber-500 focus:ring-amber-500"
                                                             >
                                                                 <option value="deny">Denied</option>
                                                                 <option value="allow">Allowed</option>
@@ -197,7 +197,7 @@ export default function SuperAdminRoles() {
                 </section>
 
                 {selected && (
-                    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                    <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
                         <h2 className="text-lg font-semibold text-slate-900">
                             Confirm Permission Change
                         </h2>
@@ -219,7 +219,7 @@ export default function SuperAdminRoles() {
                             rows={3}
                             maxLength={1000}
                             placeholder="Explain why this access should change..."
-                            className="mt-2 w-full rounded-lg border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                            className="mt-2 w-full rounded-lg border-slate-300 text-sm focus:border-amber-500 focus:ring-amber-500"
                         />
 
                         <div className="mt-4 flex flex-wrap gap-3">
