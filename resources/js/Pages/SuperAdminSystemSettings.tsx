@@ -66,9 +66,9 @@ export default function SuperAdminSystemSettings() {
         <AuthenticatedLayout>
             <Head title="System Settings" />
 
-            <div className="space-y-6">
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                    <h1 className="text-2xl font-bold text-slate-900">
+            <div className="app-page app-page-enter space-y-5">
+                <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+                    <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
                         System Settings
                     </h1>
                     <p className="mt-1 text-sm text-slate-500">
@@ -82,7 +82,7 @@ export default function SuperAdminSystemSettings() {
                 {sections.map((section) => (
                     <section
                         key={section.title}
-                        className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+                        className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6"
                     >
                         <h2 className="text-lg font-bold text-slate-900">
                             {section.title}
