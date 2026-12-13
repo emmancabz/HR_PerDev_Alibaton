@@ -68,13 +68,13 @@ export default function SuperAdminSecurity() {
         <AuthenticatedLayout>
             <Head title="Security Center" />
 
-            <div className="space-y-6">
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="app-page app-page-enter space-y-5">
+                <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-4">
                         <div className="flex items-center gap-3">
-                            <ShieldCheck className="h-7 w-7 text-slate-700" />
+                            <ShieldCheck className="h-7 w-7 text-amber-600" />
                             <div>
-                                <h1 className="text-2xl font-bold text-slate-900">
+                                <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
                                     Security Center
                                 </h1>
                                 <p className="mt-1 text-sm text-slate-500">
@@ -121,7 +121,7 @@ export default function SuperAdminSecurity() {
                             ))}
                         </section>
 
-                        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                        <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
                             <h2 className="text-lg font-bold text-slate-900">
                                 Recent Security Events
                             </h2>
