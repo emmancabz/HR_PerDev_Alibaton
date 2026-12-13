@@ -14,20 +14,44 @@ use Throwable;
 
 class ProvisionSuperAdmin extends Command
 {
-    protected $signature = 'super-admin:provision';
+    protected $signature = 'super-admin:provision {--from-env : Read one-time provisioning credentials from the process environment}';
 
-    protected $description = 'Interactively provision a new Super Admin governance account';
+    protected $description = 'Provision a new Super Admin governance account through the console or an explicit environment-based release command';
 
     public function handle(): int
     {
-        if (! $this->input->isInteractive()) {
+        $fromEnvironment = (bool) $this->option('from-env');
+
+        if (! $fromEnvironment && ! $this->input->isInteractive()) {
             $this->error('Interactive terminal required.');
 
             return self::FAILURE;
         }
 
-        $name = trim((string) $this->ask('Super Admin display name'));
-        $email = Str::lower(trim((string) $this->ask('Super Admin email')));
+        // Only the explicit CLI option can activate environment provisioning.
+        // Read process environment variables even when Laravel config is cached.
+        $password = null;
+
+        if ($fromEnvironment) {
+            $name = trim((string) getenv('PND_BOOTSTRAP_ADMIN_NAME'));
+            $email = Str::lower(trim((string) getenv('PND_BOOTSTRAP_ADMIN_EMAIL')));
+            $password = (string) getenv('PND_BOOTSTRAP_ADMIN_PASSWORD');
+
+            if ($name === '' && $email === '' && $password === '') {
+                $this->info('No bootstrap credentials supplied. No changes made.');
+
+                return self::SUCCESS;
+            }
+
+            if ($name === '' || $email === '' || $password === '') {
+                $this->error('All three bootstrap environment variables are required.');
+
+                return self::FAILURE;
+            }
+        } else {
+            $name = trim((string) $this->ask('Super Admin display name'));
+            $email = Str::lower(trim((string) $this->ask('Super Admin email')));
+        }
 
         $identity = Validator::make(
             ['name' => $name, 'email' => $email],
@@ -43,7 +67,15 @@ class ProvisionSuperAdmin extends Command
             return self::FAILURE;
         }
 
-        if (User::query()->where('role', UserRole::SuperAdmin->value)->exists()) {
+        $existing = User::query()->where('role', UserRole::SuperAdmin->value)->first();
+
+        if ($existing) {
+            if ($fromEnvironment && Str::lower((string) $existing->email) === $email) {
+                $this->info('The requested Super Admin already exists. No changes made.');
+
+                return self::SUCCESS;
+            }
+
             $this->error('A Super Admin account already exists. No changes made.');
 
             return self::FAILURE;
@@ -55,11 +87,19 @@ class ProvisionSuperAdmin extends Command
             return self::FAILURE;
         }
 
-        $password = (string) $this->secret('Initial password');
-        $confirmation = (string) $this->secret('Confirm initial password');
+        if (! $fromEnvironment) {
+            $password = (string) $this->secret('Initial password');
+            $confirmation = (string) $this->secret('Confirm initial password');
 
-        if (! hash_equals($password, $confirmation)) {
-            $this->error('Passwords do not match.');
+            if (! hash_equals($password, $confirmation)) {
+                $this->error('Passwords do not match.');
+
+                return self::FAILURE;
+            }
+        }
+
+        if ($fromEnvironment && strlen($password) > 72) {
+            $this->error('Bootstrap password must not exceed 72 bytes.');
 
             return self::FAILURE;
         }
@@ -86,14 +126,14 @@ class ProvisionSuperAdmin extends Command
             return self::FAILURE;
         }
 
-        if (! $this->confirm('Create this Super Admin account?', false)) {
+        if (! $fromEnvironment && ! $this->confirm('Create this Super Admin account?', false)) {
             $this->warn('Provisioning cancelled.');
 
             return self::SUCCESS;
         }
 
         try {
-            DB::transaction(function () use ($name, $email, $password): void {
+            DB::transaction(function () use ($name, $email, $password, $fromEnvironment): void {
                 $user = User::query()->create([
                     'name' => $name,
                     'email' => $email,
@@ -108,7 +148,7 @@ class ProvisionSuperAdmin extends Command
                 SecurityAuditEvent::query()->create([
                     'user_id' => $user->id,
                     'actor_snapshot' => [
-                        'label' => 'Local console provisioning',
+                        'label' => $fromEnvironment ? 'Release environment provisioning' : 'Local console provisioning',
                         'role' => 'system',
                     ],
                     'event_type' => 'SUPER_ADMIN_PROVISIONED',
@@ -118,7 +158,7 @@ class ProvisionSuperAdmin extends Command
                     'metadata' => [
                         'subject_user_id' => $user->id,
                         'subject_role' => UserRole::SuperAdmin->value,
-                        'provisioning_method' => 'interactive_console',
+                        'provisioning_method' => $fromEnvironment ? 'release_environment' : 'interactive_console',
                     ],
                     'occurred_at' => now(),
                 ]);
