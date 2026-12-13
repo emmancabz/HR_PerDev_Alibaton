@@ -87,11 +87,16 @@ class LearningGovernanceActorTest extends TestCase
     {
         [$hr, $admin] = $this->actors();
 
-        $this->withHeaders($this->internalHeaders($admin))
+        $this->postJson(
+            route('learning.api.courses.create'),
+            $this->payload($hr)
+        )->assertUnauthorized();
+
+        $this->actingAs($admin)
             ->postJson(route('learning.api.courses.create'), $this->payload($hr))
             ->assertForbidden();
 
-        $response = $this->withHeaders($this->internalHeaders($hr))
+        $response = $this->actingAs($hr)
             ->postJson(route('learning.api.courses.create'), $this->payload($hr))
             ->assertCreated()
             ->assertJsonPath('data.code', 'LRN-'.now()->format('Y').'-001');
@@ -138,10 +143,12 @@ class LearningGovernanceActorTest extends TestCase
 
         $result = $courses->publish($admin, $draft->fresh());
         $this->assertSame('Published', $draft->fresh()->status);
-        $this->assertSame('Queued', $result['status']);
+        $this->assertSame('Delivered', $result['status']);
+        $this->assertNotNull($result['deliveredAt']);
+        $this->assertSame(0, $result['attempts']);
         $this->assertDatabaseHas('learning_publication_deliveries', [
             'course_version_id' => $draft->id,
-            'status' => 'Queued',
+            'status' => 'Delivered',
             'published_by' => $admin->id,
         ]);
     }

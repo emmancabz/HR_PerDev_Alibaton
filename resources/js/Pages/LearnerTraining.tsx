@@ -88,7 +88,6 @@ export default function LearnerTraining({ initialTrainingState }: Props) {
     const [state, setState] = useState<TrainingState | null>(() => initial(initialTrainingState) ?? trainingClient.peekState(Number(auth.user.id)));
     const [activeTab, setActiveTab] = useState<TrainingTab>(() => tabFromHash());
     const [error, setError] = useState('');
-    const [loading, setLoading] = useState(!state);
     const [feedback, setFeedback] = useState<TrainerEvaluationTarget | null>(null);
     const [ratings, setRatings] = useState<TrainerEvaluationForm>(() => emptyTrainerEvaluation());
     const [busy, setBusy] = useState(false);
@@ -102,14 +101,11 @@ export default function LearnerTraining({ initialTrainingState }: Props) {
     );
 
     const load = useCallback(async () => {
-        setLoading(true);
         setError('');
         try {
             setState(await trainingClient.state());
         } catch (reason) {
             setError(trainingError(reason));
-        } finally {
-            setLoading(false);
         }
     }, []);
 

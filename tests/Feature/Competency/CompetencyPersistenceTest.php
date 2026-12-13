@@ -240,6 +240,87 @@ class CompetencyPersistenceTest extends TestCase
         $this->assertSame(0,$again['activated']);
         $this->assertSame(0,$again['assignmentsCreated']);
         $this->assertSame(1,DB::table('competency_assessments')->where('cycle_id',$cycle['id'])->where('person_id',$this->user($target['id'])->id)->count());
+
+        // Both regular assignment and reassessment automation
+        // must respect the authorized assignment window.
+
+        $state = $service->rawState();
+        $activeCycle = CompetencyDomain::find(
+            $state['cycles'],
+            $cycle['id']
+        );
+
+        $eligibility = new \ReflectionMethod(
+            CompetencyService::class,
+            'cyclePopulationMatches'
+        );
+
+        $this->assertTrue($eligibility->invoke(
+            $service,
+            $activeCycle,
+            $target,
+            $profile,
+            $state,
+            '2026-09-09'
+        ));
+
+        $expiredCycle = array_replace($activeCycle, [
+            'startDate' => '2026-09-01',
+            'endDate' => '2026-09-08',
+        ]);
+
+        $this->assertFalse($eligibility->invoke(
+            $service,
+            $expiredCycle,
+            $target,
+            $profile,
+            $state,
+            '2026-09-09'
+        ));
+
+        $futureCycle = array_replace($activeCycle, [
+            'startDate' => '2026-09-10',
+            'endDate' => '2026-09-30',
+        ]);
+
+        $this->assertFalse($eligibility->invoke(
+            $service,
+            $futureCycle,
+            $target,
+            $profile,
+            $state,
+            '2026-09-09'
+        ));
+
+        Carbon::setTestNow('2026-10-01T10:00:00+08:00');
+
+        $beforeExpiration = CompetencyDomain::find(
+            $service->rawState()['assessments'],
+            $assessment['id']
+        );
+
+        $expired = $service->synchronizeAutomation();
+
+        $this->assertSame(0, $expired['assignmentsCreated']);
+        $this->assertSame(0, $expired['reassessmentsCreated']);
+
+        $afterExpiration = $service->rawState();
+
+        $this->assertSame(
+            'Active',
+            CompetencyDomain::find(
+                $afterExpiration['cycles'],
+                $cycle['id']
+            )['status']
+        );
+
+        $this->assertEquals(
+            $beforeExpiration,
+            CompetencyDomain::find(
+                $afterExpiration['assessments'],
+                $assessment['id']
+            )
+        );
     }
 
     public function test_competency_http_contract_checks_visibility_validation_and_governance(): void

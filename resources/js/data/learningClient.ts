@@ -1,4 +1,5 @@
-import axios from "axios";
+import axios, { type AxiosRequestConfig } from "axios";
+import { createReadModelStateCache } from "./readModelStateCache";
 import {
     normalizeLearningState,
     type CourseDraft,
@@ -6,11 +7,10 @@ import {
 } from "./learning";
 
 const unwrap = <T>(response: { data: { data: T } }) => response.data.data;
-let learningStateCache: LearningState | null = null;
-let learningStateRequest: Promise<LearningState> | null = null;
+const cache = createReadModelStateCache<LearningState>();
 const LEARNING_CACHE_MAX_AGE_MS = 30 * 60 * 1000;
 
-const learningStorageKey = (actorId: number) => `pd:learning-state:v1:${actorId}`;
+const learningStorageKey = (actorId: number) => `pd:learning-state:v2:${actorId}`;
 
 const readPersistedLearningState = (actorId: number): LearningState | null => {
     if (typeof window === "undefined" || !Number.isFinite(actorId) || actorId < 1) return null;
@@ -31,8 +31,7 @@ const readPersistedLearningState = (actorId: number): LearningState | null => {
 };
 
 const rememberLearningState = (state: LearningState): LearningState => {
-    learningStateCache = state;
-    if (typeof window !== "undefined" && Number(state.actor.id) > 0) {
+    if (typeof window !== "undefined" && Number(state.actor?.id) > 0) {
         try {
             window.sessionStorage.setItem(
                 learningStorageKey(Number(state.actor.id)),
@@ -46,27 +45,71 @@ const rememberLearningState = (state: LearningState): LearningState => {
 };
 
 const stateResponse = (response: { data: { data: unknown } }): LearningState =>
-    rememberLearningState(normalizeLearningState(unwrap<unknown>(response)));
+    rememberLearningState(cache.commit(normalizeLearningState(unwrap<unknown>(response))));
 
-async function fetchLearningState(): Promise<LearningState> {
-    if (learningStateRequest) return learningStateRequest;
-    learningStateRequest = axios.get("/learning/api/state", { timeout: 20_000 })
-        .then(stateResponse)
-        .finally(() => { learningStateRequest = null; });
-    return learningStateRequest;
+
+function fetchLearningState(): Promise<LearningState> {
+    return cache.read(() =>
+        axios.get("/learning/api/state", { timeout: 20_000 })
+            .then(response => normalizeLearningState(unwrap(response)))
+    ).then(rememberLearningState);
 }
+
+
+function clearPersistedState(): void {
+    if (typeof window === "undefined") return;
+
+    try {
+        const storage = window.sessionStorage;
+        const keys = Object.keys(storage);
+
+        for (const key of keys) {
+            if (key.startsWith("pd:learning-state:v2:")) {
+                storage.removeItem(key);
+            }
+        }
+    } catch {}
+}
+
+function afterWrite<T>(request: Promise<T>): Promise<T> {
+    return cache.afterWrite(request).then(result => {
+        clearPersistedState();
+        return result;
+    });
+}
+
+const post = (
+    url: string,
+    payload?: unknown,
+    config?: AxiosRequestConfig,
+) => afterWrite(axios.post(url, payload, config));
+
+const put = (
+    url: string,
+    payload?: unknown,
+    config?: AxiosRequestConfig,
+) => afterWrite(axios.put(url, payload, config));
+
+
+const remove = (url: string) =>
+    afterWrite(axios.delete(url));
+
 export const learningClient = {
     peekState: (actorId?: number) => {
-        if (learningStateCache && (!actorId || Number(learningStateCache.actor.id) === actorId)) return learningStateCache;
-        if (!actorId) return null;
-        const persisted = readPersistedLearningState(actorId);
-        if (persisted) learningStateCache = persisted;
-        return persisted;
+        const current = cache.peek();
+
+        if (current && (!actorId || Number(current.actor?.id) === actorId)) {
+            return current;
+        }
+
+        return actorId
+            ? readPersistedLearningState(actorId)
+            : null;
     },
     state: fetchLearningState,
     create: async (draft: CourseDraft) =>
         unwrap<{ versionId: string; courseId: string; code: string }>(
-            await axios.post("/learning/api/courses", draft),
+            await post("/learning/api/courses", draft),
         ),
     save: async (versionId: string, draft: CourseDraft) =>
         unwrap<{
@@ -75,11 +118,11 @@ export const learningClient = {
             status: string;
             workingStage: number;
         }>(
-            await axios.put(`/learning/api/versions/${versionId}`, draft),
+            await put(`/learning/api/versions/${versionId}`, draft),
         ),
     submitReview: async (versionId: string) =>
         stateResponse(
-            await axios.post(`/learning/api/versions/${versionId}/review`),
+            await post(`/learning/api/versions/${versionId}/review`),
         ),
     decideReview: async (
         versionId: string,
@@ -87,35 +130,35 @@ export const learningClient = {
         comment: string,
     ) =>
         stateResponse(
-            await axios.post(
+            await post(
                 `/learning/api/versions/${versionId}/review-decision`,
                 { decision, comment },
             ),
         ),
     publish: async (versionId: string) =>
         stateResponse(
-            await axios.post(`/learning/api/versions/${versionId}/publish`),
+            await post(`/learning/api/versions/${versionId}/publish`),
         ),
     sourceReview: async (versionId: string) =>
         stateResponse(
-            await axios.post(`/learning/api/versions/${versionId}/source-review`),
+            await post(`/learning/api/versions/${versionId}/source-review`),
         ),
     retryPublication: async (versionId: string) =>
         stateResponse(
-            await axios.post(`/learning/api/versions/${versionId}/publication-retry`),
+            await post(`/learning/api/versions/${versionId}/publication-retry`),
         ),
     createWorkingDraft: async (versionId: string) =>
         unwrap<{ versionId: string; courseId: string }>(
-            await axios.post(
+            await post(
                 `/learning/api/versions/${versionId}/working-draft`,
             ),
         ),
     archive: async (courseId: string) =>
         stateResponse(
-            await axios.post(`/learning/api/courses/${courseId}/archive`),
+            await post(`/learning/api/courses/${courseId}/archive`),
         ),
     deleteDraft: async (versionId: string) => {
-        await axios.delete(`/learning/api/versions/${versionId}/draft`);
+        await remove(`/learning/api/versions/${versionId}/draft`);
         return learningClient.state();
     },
     assignmentPreview: async (versionId: string, learnerIds: number[]) =>
@@ -127,14 +170,14 @@ export const learningClient = {
         ),
     assign: async (versionId: string, payload: Record<string, unknown>) =>
         unwrap<{ assignmentIds: string[] }>(
-            await axios.post(
+            await post(
                 `/learning/api/versions/${versionId}/assign`,
                 payload,
             ),
         ),
     cancelAssignment: async (assignmentId: string, reason: string) =>
         stateResponse(
-            await axios.post(
+            await post(
                 `/learning/api/assignments/${assignmentId}/cancel`,
                 { reason },
             ),
@@ -145,21 +188,21 @@ export const learningClient = {
         reason: string,
     ) =>
         unwrap<{ assignmentId: string }>(
-            await axios.post(
+            await post(
                 `/learning/api/assignments/${assignmentId}/migrate`,
                 { targetVersionId, reason },
             ),
         ),
     actRequest: async (id: string, payload: Record<string, unknown>) =>
         stateResponse(
-            await axios.post(
+            await post(
                 `/learning/api/recommendations/${id}/action`,
                 payload,
             ),
         ),
     selfEnroll: async (versionId: string) =>
         unwrap<{ assignmentId: string }>(
-            await axios.post(`/learning/api/versions/${versionId}/self-enroll`),
+            await post(`/learning/api/versions/${versionId}/self-enroll`),
         ),
     player: async (assignmentId: string) =>
         unwrap<any>(
@@ -171,26 +214,26 @@ export const learningClient = {
         completed: boolean,
     ) =>
         unwrap<any>(
-            await axios.put(
+            await put(
                 `/learning/api/assignments/${assignmentId}/lesson-progress`,
                 { lessonId, completed, timeSpentSeconds: 0 },
             ),
         ),
     startAttempt: async (assignmentId: string, assessmentId: string) =>
         unwrap<any>(
-            await axios.post(
+            await post(
                 `/learning/api/assignments/${assignmentId}/assessments/${assessmentId}/attempts`,
             ),
         ),
     submitAttempt: async (attemptId: string, responses: any[]) =>
         unwrap<any>(
-            await axios.post(`/learning/api/attempts/${attemptId}/submit`, {
+            await post(`/learning/api/attempts/${attemptId}/submit`, {
                 responses,
             }),
         ),
     saveResponses: async (attemptId: string, responses: any[]) =>
         unwrap<any>(
-            await axios.put(`/learning/api/attempts/${attemptId}/responses`, {
+            await put(`/learning/api/attempts/${attemptId}/responses`, {
                 responses,
             }),
         ),
@@ -200,7 +243,7 @@ export const learningClient = {
         context: Record<string, unknown>,
     ) =>
         unwrap<any>(
-            await axios.post(`/learning/api/versions/${versionId}/ai`, {
+            await post(`/learning/api/versions/${versionId}/ai`, {
                 useCase,
                 context,
             }),
@@ -211,7 +254,7 @@ export const learningClient = {
         acceptedOutput?: any,
     ) =>
         unwrap<any>(
-            await axios.post(`/learning/api/ai/${eventId}/decision`, {
+            await post(`/learning/api/ai/${eventId}/decision`, {
                 decision,
                 acceptedOutput,
             }),
@@ -230,7 +273,7 @@ export const learningClient = {
             sizeBytes: number;
             downloadUrl?: string;
         }>(
-            await axios.post(
+            await post(
                 `/learning/api/lessons/${lessonId}/materials`,
                 body,
                 {
@@ -251,7 +294,7 @@ export const learningClient = {
         const body = new FormData();
         body.append("thumbnail", file);
         return unwrap<{ thumbnailUrl: string }>(
-            await axios.post(
+            await post(
                 `/learning/api/versions/${versionId}/thumbnail`,
                 body,
                 {
@@ -266,15 +309,15 @@ export const learningClient = {
     },
     revokeMaterial: async (materialId: string) =>
         unwrap<any>(
-            await axios.delete(`/learning/api/materials/${materialId}`),
+            await remove(`/learning/api/materials/${materialId}`),
         ),
     issueCertificate: async (completionId: string) => {
-        await axios.post(`/learning/api/completions/${completionId}/certificate`);
+        await post(`/learning/api/completions/${completionId}/certificate`);
         return learningClient.state();
     },
     revokeCertificate: async (certificateId: string, reason: string) =>
         stateResponse(
-            await axios.post(
+            await post(
                 `/learning/api/certificates/${certificateId}/revoke`,
                 { reason },
             ),
@@ -287,7 +330,7 @@ export const learningClient = {
             assignmentStatus: string;
             completionId: string | null;
         }>(
-            await axios.post(`/learning/api/attempts/${attemptId}/regrade`, {
+            await post(`/learning/api/attempts/${attemptId}/regrade`, {
                 reason,
             }),
         ),

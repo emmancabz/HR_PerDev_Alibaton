@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminSuccession from "../../Pages/AdminSuccession";
 
 const client = vi.hoisted(() => ({
+    peekState: vi.fn(() => null),
     state: vi.fn(), createPosition: vi.fn(), transitionPosition: vi.fn(), nominate: vi.fn(), transitionCandidate: vi.fn(),
     createAssessment: vi.fn(), updateAssessment: vi.fn(), finalizeAssessment: vi.fn(), reopenAssessment: vi.fn(),
     createPlan: vi.fn(), transitionPlan: vi.fn(), createAction: vi.fn(), updateAction: vi.fn(),
@@ -15,7 +16,18 @@ vi.mock("@/Layouts/AuthenticatedLayout", () => ({
     HeaderFilters: () => null,
     HeaderActions: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock("@inertiajs/react", () => ({ Head: () => null }));
+const pageActor = vi.hoisted(() => ({
+    id: 1,
+    role: "admin",
+    name: "Test Admin",
+}));
+
+vi.mock("@inertiajs/react", () => ({
+    Head: () => null,
+    usePage: () => ({
+        props: { auth: { user: pageActor } },
+    }),
+}));
 
 const person = { id: 2, personnelKey: "p-2", employeeId: "EMP-002", name: "Alex Reyes", position: "Operations Supervisor", department: "Operations", personType: "Employee", managerId: null };
 const state: any = {
@@ -39,6 +51,9 @@ const state: any = {
 
 describe("Admin Succession Planning", () => {
     beforeEach(() => {
+        pageActor.id = 1;
+        pageActor.role = "admin";
+        pageActor.name = "Test Admin";
         vi.clearAllMocks();
         window.location.hash = "#Overview";
         client.state.mockResolvedValue(state);

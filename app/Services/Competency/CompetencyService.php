@@ -217,7 +217,10 @@ class CompetencyService
     private function cyclePopulationMatches(array $cycle, array $person, array $profile, array $state, string $today): bool
     {
         $resolved = CompetencyDomain::resolveProfile($state,$person,$today);
-        return $resolved !== null
+        return $cycle['status'] === 'Active'
+            && $cycle['startDate'] <= $today
+            && $cycle['endDate'] >= $today
+            && $resolved !== null
             && $resolved['id'] === $profile['id']
             && in_array($profile['id'],$cycle['roleProfileIds'],true)
             && ($cycle['appliesTo'] === 'Both' || CompetencyDomain::personType($cycle['appliesTo']) === CompetencyDomain::personType($person['personType']))

@@ -210,162 +210,199 @@ class TrainingService
     {
         $this->requireOperator($actor);
 
-        $course = DB::table('learning_courses')
-            ->join('learning_course_versions', 'learning_courses.current_published_version_id', '=', 'learning_course_versions.id')
-            ->where('learning_courses.id', $courseId)
-            ->whereNull('learning_courses.archived_at')
-            ->first([
-                'learning_courses.id',
-                'learning_courses.code',
-                'learning_course_versions.title',
-            ]);
+        DB::transaction(function () use ($actor, $courseId, $sessionDrafts) {
+            DB::table('learning_courses')
+                ->where('id', $courseId)
+                ->lockForUpdate()
+                ->first();
 
-        if (! $course) {
-            throw ValidationException::withMessages(['courseId' => 'Choose a currently published Learning course.']);
-        }
 
-        $learnerIds = LearningAssignment::query()
-            ->where('course_id', $courseId)
-            ->whereNotIn('status', ['Cancelled', 'Expired'])
-            ->whereNotNull('learner_id')
-            ->distinct()
-            ->pluck('learner_id');
-
-        $participants = User::query()
-            ->activePersonnel()
-            ->whereIn('id', $learnerIds)
-            ->where('role', '!=', UserRole::Admin->value)
-            ->orderBy('name')
-            ->get();
-
-        if ($participants->isEmpty()) {
-            throw ValidationException::withMessages(['courseId' => 'This Learning course has no active enrolled learners to schedule.']);
-        }
-
-        DB::transaction(function () use ($actor, $course, $courseId, $participants, $sessionDrafts): void {
-            $program = TrainingProgram::query()
-                ->where('related_learning_course_id', $courseId)
-                ->where('status', 'Active')
-                ->latest('updated_at')
-                ->get()
-                ->first(fn (TrainingProgram $candidate) => $participants->every(
-                    fn (User $participant) => $this->matchesAudience($participant, $candidate->audience_rules ?? []),
-                ));
-
-            if (! $program) {
-                $personTypes = $participants->pluck('person_type')->filter()->unique()->sort()->values()->all();
-
-                $program = $this->createProgram($actor, [
-                    'code' => null,
-                    'title' => $course->title.' - Onsite Training',
-                    'description' => 'Facilitated onsite training linked to the published Learning course '.$course->title.'.',
-                    'category' => 'Learning-linked Training',
-                    'deliveryType' => 'Onsite',
-                    'objectives' => ['Complete the facilitated or practical onsite component for '.$course->title.'.'],
-                    'audienceRules' => [
-                        'personTypes' => $personTypes,
-                        'departments' => [],
-                        'positions' => [],
-                        'roleProfileIds' => [],
-                    ],
-                    'completionRules' => [
-                        'attendanceThreshold' => 100,
-                        'assessmentRequired' => true,
-                        'passingScore' => 80,
-                        'issueCertificate' => false,
-                        'certificateValidityMonths' => null,
-                    ],
-                    'relatedLearningCourseId' => $courseId,
-                    'ownerId' => $actor->id,
-                    'competencies' => [],
+            $course = DB::table('learning_courses')
+                ->join('learning_course_versions', 'learning_courses.current_published_version_id', '=', 'learning_course_versions.id')
+                ->where('learning_course_versions.status', 'Published')
+                ->where('learning_courses.id', $courseId)
+                ->whereNull('learning_courses.archived_at')
+                ->first([
+                    'learning_courses.id',
+                    'learning_courses.code',
+                    'learning_course_versions.id as version_id',
+                    'learning_course_versions.title',
                 ]);
-                $this->transitionProgram($actor, $program, 'activate');
-                $program->refresh();
+
+            if (! $course) {
+                throw ValidationException::withMessages(['courseId' => 'Choose a currently published Learning course.']);
             }
 
-            $sessionIds = [];
-            foreach ($sessionDrafts as $draft) {
-                $session = $this->saveSession($actor, $program, array_merge($draft, [
-                    'capacity' => max(1, $participants->count()),
-                    'status' => 'Scheduled',
-                    'enrollmentClosesAt' => null,
-                ]));
-                $sessionIds[] = $session->id;
+            $learnerIds = LearningAssignment::query()
+                ->where('course_id', $courseId)
+                ->where('course_version_id', $course->version_id)
+                ->where('source', 'Self-enrollment')
+                ->whereNotIn('status', ['Cancelled', 'Expired'])
+                ->whereNotNull('learner_id')
+                ->distinct()
+                ->pluck('learner_id');
+
+            $participants = User::query()
+                ->activePersonnel()
+                ->whereIn('id', $learnerIds)
+                ->where('role', UserRole::User->value)
+                ->orderBy('name')
+                ->get();
+
+            if ($participants->isEmpty()) {
+                throw ValidationException::withMessages(['courseId' => 'This Learning course has no active enrolled learners to schedule.']);
             }
 
-            $this->enroll(
-                $actor,
-                $program,
-                $participants->pluck('id')->all(),
-                $sessionIds,
-                'HR Assignment',
-                'Automatically assigned from the current Learning course enrollment snapshot.',
-            );
+            DB::transaction(function () use ($actor, $course, $courseId, $participants, $sessionDrafts): void {
+                $program = TrainingProgram::query()
+                    ->where('related_learning_course_id', $courseId)
+                    ->where('status', 'Active')
+                    ->latest('updated_at')
+                    ->get()
+                    ->first(fn (TrainingProgram $candidate) => $participants->every(
+                        fn (User $participant) => $this->matchesAudience($participant, $candidate->audience_rules ?? []),
+                    ));
 
-            $this->audit->record($actor, 'LearningCourseTrainingScheduled', 'TrainingProgram', $program->id, [
-                'learningCourseId' => $courseId,
-                'sessionCount' => count($sessionIds),
-                'participantCount' => $participants->count(),
-            ]);
-        });
+                if (! $program) {
+                    $personTypes = $participants->pluck('person_type')->filter()->unique()->sort()->values()->all();
+
+                    $program = $this->createProgram($actor, [
+                        'code' => null,
+                        'title' => $course->title.' - Onsite Training',
+                        'description' => 'Facilitated onsite training linked to the published Learning course '.$course->title.'.',
+                        'category' => 'Learning-linked Training',
+                        'deliveryType' => 'Onsite',
+                        'objectives' => ['Complete the facilitated or practical onsite component for '.$course->title.'.'],
+                        'audienceRules' => [
+                            'personTypes' => $personTypes,
+                            'departments' => [],
+                            'positions' => [],
+                            'roleProfileIds' => [],
+                        ],
+                        'completionRules' => [
+                            'attendanceThreshold' => 100,
+                            'assessmentRequired' => true,
+                            'passingScore' => 80,
+                            'issueCertificate' => false,
+                            'certificateValidityMonths' => null,
+                        ],
+                        'relatedLearningCourseId' => $courseId,
+                        'ownerId' => $actor->id,
+                        'competencies' => [],
+                    ]);
+                    $this->transitionProgram($actor, $program, 'activate');
+                    $program->refresh();
+                }
+
+                $sessionIds = [];
+                foreach ($sessionDrafts as $draft) {
+                    $duplicate = TrainingSession::query()
+                        ->whereHas('program', fn ($query) =>
+                            $query->where('related_learning_course_id', $courseId))
+                        ->where('starts_at', $draft['startsAt'])
+                        ->where('ends_at', $draft['endsAt'])
+                        ->where('status', '!=', 'Cancelled')
+                        ->exists();
+
+                    if ($duplicate) {
+                        throw ValidationException::withMessages([
+                            'sessions' => 'This course already has a Training session at the selected schedule.',
+                        ]);
+                    }
+
+                    $session = $this->saveSession($actor, $program, array_merge($draft, [
+                        'capacity' => max(1, $participants->count()),
+                        'status' => 'Scheduled',
+                        'enrollmentClosesAt' => null,
+                    ]));
+                    $sessionIds[] = $session->id;
+                }
+
+                $this->enroll(
+                    $actor,
+                    $program,
+                    $participants->pluck('id')->all(),
+                    $sessionIds,
+                    'HR Assignment',
+                    'Automatically assigned from the current Learning course enrollment snapshot.',
+                );
+
+                $this->audit->record($actor, 'LearningCourseTrainingScheduled', 'TrainingProgram', $program->id, [
+                    'learningCourseId' => $courseId,
+                    'sessionCount' => count($sessionIds),
+                    'participantCount' => $participants->count(),
+                ]);
+            });
+        }, 3);
     }
 
     public function saveSession(User $actor, TrainingProgram $program, array $data, ?TrainingSession $session = null): TrainingSession
     {
         $this->requireOperator($actor);
-        if ($program->status !== 'Active') {
-            throw ValidationException::withMessages(['program' => 'Sessions can only be scheduled for an Active program.']);
-        }
-        if ($session && $session->program_id !== $program->id) {
-            throw ValidationException::withMessages(['session' => 'The session does not belong to this program.']);
-        }
-        if ($session && in_array($session->status, ['Ongoing', 'Completed', 'Cancelled'], true)) {
-            throw ValidationException::withMessages(['session' => 'This session is locked and cannot be edited.']);
-        }
-        $facilitatorId = $data['facilitatorId'] ?? null;
-        $external = trim((string) ($data['externalFacilitatorName'] ?? '')) ?: null;
-        if (! $facilitatorId && ! $external) {
-            throw ValidationException::withMessages(['facilitatorId' => 'Choose an active internal facilitator or provide a verified external facilitator name.']);
-        }
-        if ($facilitatorId) {
-            $facilitator = User::query()->activePersonnel()->find($facilitatorId);
-            if (! $facilitator) {
-                throw ValidationException::withMessages(['facilitatorId' => 'Choose an active canonical personnel record as facilitator.']);
-            }
-            $conflict = TrainingSession::query()->where('facilitator_id', $facilitatorId)
-                ->whereIn('status', ['Scheduled', 'Ongoing'])
-                ->when($session, fn ($query) => $query->whereKeyNot($session->id))
-                ->where('starts_at', '<', $data['endsAt'])->where('ends_at', '>', $data['startsAt'])->exists();
-            if ($conflict) {
-                throw ValidationException::withMessages(['startsAt' => 'The facilitator already has an overlapping Training session.']);
-            }
-        }
 
-        $payload = [
-            'program_id' => $program->id,
-            'label' => trim($data['label']),
-            'starts_at' => $data['startsAt'],
-            'ends_at' => $data['endsAt'],
-            'venue' => trim($data['venue']),
-            'capacity' => (int) $data['capacity'],
-            'facilitator_id' => $facilitatorId,
-            'external_facilitator_name' => $external,
-            'enrollment_closes_at' => $data['enrollmentClosesAt'] ?? null,
-            'status' => $data['status'] ?? 'Scheduled',
-            'updated_by' => $actor->id,
-        ];
-        $saved = $session;
-        if ($saved) {
-            if ($saved->participants()->count() > $payload['capacity']) {
-                throw ValidationException::withMessages(['capacity' => 'Capacity cannot be lower than the current participant count.']);
-            }
-            $saved->update($payload);
-        } else {
-            $saved = TrainingSession::query()->create(array_merge($payload, ['created_by' => $actor->id]));
-        }
-        $this->audit->record($actor, $session ? 'SessionUpdated' : 'SessionCreated', 'TrainingSession', $saved->id);
+        return DB::transaction(function () use ($actor, $program, $data, $session) {
+            $program = TrainingProgram::query()
+                ->lockForUpdate()->findOrFail($program->id);
 
-        return $saved->fresh(['facilitator']);
+            if ($session) {
+                $session = TrainingSession::query()
+                    ->lockForUpdate()->findOrFail($session->id);
+            }
+
+            if ($program->status !== 'Active') {
+                throw ValidationException::withMessages(['program' => 'Sessions can only be scheduled for an Active program.']);
+            }
+            if ($session && $session->program_id !== $program->id) {
+                throw ValidationException::withMessages(['session' => 'The session does not belong to this program.']);
+            }
+            if ($session && in_array($session->status, ['Ongoing', 'Completed', 'Cancelled'], true)) {
+                throw ValidationException::withMessages(['session' => 'This session is locked and cannot be edited.']);
+            }
+            $facilitatorId = $data['facilitatorId'] ?? null;
+            $external = trim((string) ($data['externalFacilitatorName'] ?? '')) ?: null;
+            if (! $facilitatorId && ! $external) {
+                throw ValidationException::withMessages(['facilitatorId' => 'Choose an active internal facilitator or provide a verified external facilitator name.']);
+            }
+            if ($facilitatorId) {
+                $facilitator = User::query()->activePersonnel()->find($facilitatorId);
+                if (! $facilitator) {
+                    throw ValidationException::withMessages(['facilitatorId' => 'Choose an active canonical personnel record as facilitator.']);
+                }
+                $conflict = TrainingSession::query()->where('facilitator_id', $facilitatorId)
+                    ->whereIn('status', ['Scheduled', 'Ongoing'])
+                    ->when($session, fn ($query) => $query->whereKeyNot($session->id))
+                    ->where('starts_at', '<', $data['endsAt'])->where('ends_at', '>', $data['startsAt'])->exists();
+                if ($conflict) {
+                    throw ValidationException::withMessages(['startsAt' => 'The facilitator already has an overlapping Training session.']);
+                }
+            }
+
+            $payload = [
+                'program_id' => $program->id,
+                'label' => trim($data['label']),
+                'starts_at' => $data['startsAt'],
+                'ends_at' => $data['endsAt'],
+                'venue' => trim($data['venue']),
+                'capacity' => (int) $data['capacity'],
+                'facilitator_id' => $facilitatorId,
+                'external_facilitator_name' => $external,
+                'enrollment_closes_at' => $data['enrollmentClosesAt'] ?? null,
+                'status' => $data['status'] ?? 'Scheduled',
+                'updated_by' => $actor->id,
+            ];
+            $saved = $session;
+            if ($saved) {
+                if ($saved->participants()->count() > $payload['capacity']) {
+                    throw ValidationException::withMessages(['capacity' => 'Capacity cannot be lower than the current participant count.']);
+                }
+                $saved->update($payload);
+            } else {
+                $saved = TrainingSession::query()->create(array_merge($payload, ['created_by' => $actor->id]));
+            }
+            $this->audit->record($actor, $session ? 'SessionUpdated' : 'SessionCreated', 'TrainingSession', $saved->id);
+
+            return $saved->fresh(['facilitator']);
+        }, 3);
     }
 
     public function transitionSession(User $actor, TrainingSession $session, string $status, ?string $reason = null): void
@@ -421,82 +458,90 @@ class TrainingService
     public function enroll(User $actor, TrainingProgram $program, array $participantIds, array $sessionIds, string $source, ?string $reason = null): array
     {
         $this->requireOperator($actor);
-        if ($program->status !== 'Active') {
-            throw ValidationException::withMessages(['program' => 'Participants can only be assigned to an Active program.']);
-        }
-        $sessions = $program->sessions()->whereIn('id', $sessionIds)->whereIn('status', ['Draft', 'Scheduled'])->get();
-        if ($sessions->count() !== count(array_unique($sessionIds))) {
-            throw ValidationException::withMessages(['sessionIds' => 'Choose only assignable sessions from this program.']);
-        }
-        $participants = User::query()->activePersonnel()->whereIn('id', $participantIds)->where('role', '!=', UserRole::Admin->value)->get();
-        if ($participants->count() !== count(array_unique($participantIds))) {
-            throw ValidationException::withMessages(['participantIds' => 'Choose only active canonical learner personnel.']);
-        }
-        foreach ($participants as $participant) {
-            if (! $this->matchesAudience($participant, $program->audience_rules ?? [])) {
-                throw ValidationException::withMessages(['participantIds' => "{$participant->name} is outside the saved program audience."]);
-            }
-        }
-        foreach ($sessions as $session) {
-            $newCount = collect($participantIds)->reject(fn ($id) => TrainingEnrollment::query()->where('program_id', $program->id)->where('participant_id', $id)
-                ->whereHas('sessionParticipants', fn ($query) => $query->where('session_id', $session->id)
-                    ->whereNotIn('status', ['Withdrawn', 'Cancelled']))->exists())->count();
-            $activeCount = $session->participants()->whereNotIn('status', ['Withdrawn', 'Cancelled'])->count();
-            if ($activeCount + $newCount > $session->capacity) {
-                throw ValidationException::withMessages(['participantIds' => "{$session->label} does not have enough available capacity."]);
-            }
-        }
 
-        return DB::transaction(function () use ($actor, $program, $participants, $sessions, $source, $reason) {
-            $ids = [];
+        return DB::transaction(function () use ($actor, $program, $participantIds, $sessionIds, $source, $reason) {
+            $program = TrainingProgram::query()
+                ->lockForUpdate()->findOrFail($program->id);
+
+            if ($program->status !== 'Active') {
+                throw ValidationException::withMessages(['program' => 'Participants can only be assigned to an Active program.']);
+            }
+            $sessions = $program->sessions()->whereIn('id', $sessionIds)
+                ->whereIn('status', ['Draft', 'Scheduled'])
+                ->orderBy('id')->lockForUpdate()->get();
+            if ($sessions->count() !== count(array_unique($sessionIds))) {
+                throw ValidationException::withMessages(['sessionIds' => 'Choose only assignable sessions from this program.']);
+            }
+            $participants = User::query()->activePersonnel()->whereIn('id', $participantIds)->where('role', '!=', UserRole::Admin->value)->get();
+            if ($participants->count() !== count(array_unique($participantIds))) {
+                throw ValidationException::withMessages(['participantIds' => 'Choose only active canonical learner personnel.']);
+            }
             foreach ($participants as $participant) {
-                $enrollment = TrainingEnrollment::query()
-                    ->where('program_id', $program->id)
-                    ->where('participant_id', $participant->id)
-                    ->whereDoesntHave('completion')
-                    ->latest('assigned_at')
-                    ->first();
-                if (! $enrollment) {
-                    $enrollment = TrainingEnrollment::query()->create([
-                        'program_id' => $program->id,
-                        'participant_id' => $participant->id,
-                        'source' => $source,
-                        'status' => 'Assigned',
-                        'personnel_snapshot' => $this->personnelSnapshot($participant),
-                        'assigned_by' => $actor->id,
-                        'assigned_at' => now(),
-                    ]);
+                if (! $this->matchesAudience($participant, $program->audience_rules ?? [])) {
+                    throw ValidationException::withMessages(['participantIds' => "{$participant->name} is outside the saved program audience."]);
                 }
-                if (! $enrollment->wasRecentlyCreated && in_array($enrollment->status, ['Withdrawn', 'Cancelled'], true)) {
-                    $enrollment->update([
-                        'source' => $source,
-                        'status' => 'Assigned',
-                        'assigned_by' => $actor->id,
-                        'assigned_at' => now(),
-                        'confirmed_at' => null,
-                        'withdrawn_at' => null,
-                        'withdrawal_reason' => null,
-                    ]);
+            }
+            foreach ($sessions as $session) {
+                $newCount = collect($participantIds)->unique()->reject(fn ($id) => TrainingEnrollment::query()->where('program_id', $program->id)->where('participant_id', $id)
+                    ->whereHas('sessionParticipants', fn ($query) => $query->where('session_id', $session->id)
+                        ->whereNotIn('status', ['Withdrawn', 'Cancelled']))->exists())->count();
+                $activeCount = $session->participants()->whereNotIn('status', ['Withdrawn', 'Cancelled'])->count();
+                if ($activeCount + $newCount > $session->capacity) {
+                    throw ValidationException::withMessages(['participantIds' => "{$session->label} does not have enough available capacity."]);
                 }
-                foreach ($sessions as $session) {
-                    $link = TrainingSessionParticipant::query()->firstOrCreate(
-                        ['session_id' => $session->id, 'enrollment_id' => $enrollment->id],
-                        ['status' => 'Assigned'],
-                    );
-                    if (! $link->wasRecentlyCreated && in_array($link->status, ['Withdrawn', 'Cancelled'], true)) {
-                        $link->update(['status' => 'Assigned']);
-                    }
-                    TrainingAttendanceRecord::query()->firstOrCreate(
-                        ['session_participant_id' => $link->id],
-                        ['workforce_sync_status' => 'Not Connected', 'training_status' => 'Pending', 'recording_source' => 'Manual'],
-                    );
-                }
-                $ids[] = $enrollment->id;
-                $this->audit->record($actor, 'ParticipantAssigned', 'TrainingEnrollment', $enrollment->id, ['source' => $source, 'reason' => $reason]);
             }
 
-            return $ids;
-        });
+            return DB::transaction(function () use ($actor, $program, $participants, $sessions, $source, $reason) {
+                $ids = [];
+                foreach ($participants as $participant) {
+                    $enrollment = TrainingEnrollment::query()
+                        ->where('program_id', $program->id)
+                        ->where('participant_id', $participant->id)
+                        ->whereDoesntHave('completion')
+                        ->latest('assigned_at')
+                        ->first();
+                    if (! $enrollment) {
+                        $enrollment = TrainingEnrollment::query()->create([
+                            'program_id' => $program->id,
+                            'participant_id' => $participant->id,
+                            'source' => $source,
+                            'status' => 'Assigned',
+                            'personnel_snapshot' => $this->personnelSnapshot($participant),
+                            'assigned_by' => $actor->id,
+                            'assigned_at' => now(),
+                        ]);
+                    }
+                    if (! $enrollment->wasRecentlyCreated && in_array($enrollment->status, ['Withdrawn', 'Cancelled'], true)) {
+                        $enrollment->update([
+                            'source' => $source,
+                            'status' => 'Assigned',
+                            'assigned_by' => $actor->id,
+                            'assigned_at' => now(),
+                            'confirmed_at' => null,
+                            'withdrawn_at' => null,
+                            'withdrawal_reason' => null,
+                        ]);
+                    }
+                    foreach ($sessions as $session) {
+                        $link = TrainingSessionParticipant::query()->firstOrCreate(
+                            ['session_id' => $session->id, 'enrollment_id' => $enrollment->id],
+                            ['status' => 'Assigned'],
+                        );
+                        if (! $link->wasRecentlyCreated && in_array($link->status, ['Withdrawn', 'Cancelled'], true)) {
+                            $link->update(['status' => 'Assigned']);
+                        }
+                        TrainingAttendanceRecord::query()->firstOrCreate(
+                            ['session_participant_id' => $link->id],
+                            ['workforce_sync_status' => 'Not Connected', 'training_status' => 'Pending', 'recording_source' => 'Manual'],
+                        );
+                    }
+                    $ids[] = $enrollment->id;
+                    $this->audit->record($actor, 'ParticipantAssigned', 'TrainingEnrollment', $enrollment->id, ['source' => $source, 'reason' => $reason]);
+                }
+
+                return $ids;
+            });
+        }, 3);
     }
 
     public function scheduleRequirements(User $actor, array $data): void
@@ -1537,6 +1582,7 @@ class TrainingService
     {
         $courses = DB::table('learning_courses')
             ->join('learning_course_versions', 'learning_courses.current_published_version_id', '=', 'learning_course_versions.id')
+            ->where('learning_course_versions.status', 'Published')
             ->whereNull('learning_courses.archived_at')
             ->orderBy('learning_course_versions.title')
             ->get([
@@ -1551,9 +1597,11 @@ class TrainingService
             ? collect()
             : LearningAssignment::query()
                 ->whereIn('course_id', $courseIds)
+                ->whereIn('course_version_id', $courses->pluck('version_id'))
+                ->where('source', 'Self-enrollment')
                 ->whereNotIn('status', ['Cancelled', 'Expired'])
                 ->whereNotNull('learner_id')
-                ->whereHas('learner', fn ($query) => $query->activePersonnel()->where('role', '!=', UserRole::Admin->value))
+                ->whereHas('learner', fn ($query) => $query->activePersonnel()->where('role', UserRole::User->value))
                 ->selectRaw('course_id, COUNT(DISTINCT learner_id) as aggregate')
                 ->groupBy('course_id')
                 ->pluck('aggregate', 'course_id');

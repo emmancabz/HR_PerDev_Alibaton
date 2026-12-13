@@ -13,6 +13,11 @@ use Illuminate\Validation\ValidationException;
 
 class PerformanceService
 {
+    private ?\Illuminate\Support\Collection $leadership360TopScopeLeaderIdsMemo = null;
+
+    /** @var array<int, \Illuminate\Support\Collection<int, int>> */
+    private array $leadership360DirectReportIdsMemo = [];
+
     private const REVIEW_STATUSES = ['Pending', 'In Progress', 'Completed'];
 
     private const CYCLE_TYPES = ['Quarterly', 'Semi-Annual', 'Annual', 'Probationary', 'Custom'];
@@ -110,8 +115,9 @@ class PerformanceService
             ->values()
             ->all();
 
+        $reviewReadContext = $this->buildReviewReadContext($reviewRows);
         $reviews = $reviewRows
-            ->map(fn (object $review) => $this->reviewToArray($review))
+            ->map(fn (object $review) => $this->reviewToArray($review, $reviewReadContext))
             ->values()
             ->all();
 
@@ -230,6 +236,16 @@ class PerformanceService
                 $this->releaseOpenCycleReviews($cycle);
             }
         }, 3);
+
+        foreach ([
+            'performance',
+            'dashboard',
+            'reports',
+            'notifications',
+            'succession',
+        ] as $domain) {
+            \App\Support\ReadModelCache::bump($domain);
+        }
     }
 
     /**
@@ -2307,8 +2323,25 @@ class PerformanceService
 
     private function ensureReviewForAssignment(object $cycle, object $assignment, User $subject): void
     {
+        if ($cycle->status !== 'Active'
+            || $subject->archived_at !== null
+            || $subject->anonymized_at !== null
+            || $subject->employment_status === 'Inactive') {
+            return;
+        }
+
         $today = $this->performanceToday();
         if ($today->lt(CarbonImmutable::parse($cycle->review_open_date))) {
+            return;
+        }
+
+        $assignment = DB::table('performance_review_assignments')
+            ->where('id', $assignment->id)
+            ->where('active', true)
+            ->lockForUpdate()
+            ->first();
+
+        if (! $assignment) {
             return;
         }
 
@@ -2361,6 +2394,10 @@ class PerformanceService
 
     private function leadership360TopScopeLeaderIds(): \Illuminate\Support\Collection
     {
+        if ($this->leadership360TopScopeLeaderIdsMemo !== null) {
+            return $this->leadership360TopScopeLeaderIdsMemo;
+        }
+
         $relationships = DB::table('performance_reporting_relationships as relationships')
             ->join('users as supervisors', 'supervisors.id', '=', 'relationships.supervisor_id')
             ->join('users as reports', 'reports.id', '=', 'relationships.direct_report_id')
@@ -2373,7 +2410,9 @@ class PerformanceService
         $leaderIds = $relationships->pluck('supervisor_id')->map(fn ($id) => (int) $id)->unique();
         $reportIds = $relationships->pluck('direct_report_id')->map(fn ($id) => (int) $id)->unique();
 
-        return $leaderIds->reject(fn (int $id) => $reportIds->contains($id))->values();
+        return $this->leadership360TopScopeLeaderIdsMemo = $leaderIds
+            ->reject(fn (int $id) => $reportIds->contains($id))
+            ->values();
     }
 
     private function leadership360SourceRole(User $actor, User $subject): ?string
@@ -2568,12 +2607,17 @@ class PerformanceService
             $valid->push(['payload' => $payload, 'evaluatorUserId' => (int) $row->evaluator_user_id]);
         }
 
-        $directReportIds = DB::table('performance_reporting_relationships')
-            ->where('active', true)
-            ->where('supervisor_id', $subject->id)
-            ->pluck('direct_report_id')
-            ->map(fn ($id) => (int) $id)
-            ->unique();
+        $subjectId = (int) $subject->id;
+        if (! array_key_exists($subjectId, $this->leadership360DirectReportIdsMemo)) {
+            $this->leadership360DirectReportIdsMemo[$subjectId] = DB::table('performance_reporting_relationships')
+                ->where('active', true)
+                ->where('supervisor_id', $subjectId)
+                ->pluck('direct_report_id')
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->values();
+        }
+        $directReportIds = $this->leadership360DirectReportIdsMemo[$subjectId];
         $peerLeaderIds = $this->leadership360TopScopeLeaderIds()
             ->reject(fn (int $id) => $id === (int) $subject->id)
             ->values();
@@ -2955,20 +2999,124 @@ class PerformanceService
         ];
     }
 
-    private function reviewToArray(object $review): array
+    /**
+     * Batch the read-only review context used by reviewToArray().
+     *
+     * A production Performance state can contain many reviews. Querying events,
+     * goal audit rows, subjects, evaluators, and reporting supervisors one review
+     * at a time creates a classic N+1 pattern. On a high-latency managed database
+     * that multiplies hundreds of milliseconds of round-trip time per review.
+     *
+     * @param  \Illuminate\Support\Collection<int, object>  $reviewRows
+     * @return array<string, mixed>
+     */
+    private function buildReviewReadContext(\Illuminate\Support\Collection $reviewRows): array
     {
-        $events = DB::table('performance_review_events as events')
-            ->leftJoin('users as actors', 'actors.id', '=', 'events.actor_user_id')
-            ->leftJoin('users as from_evaluators', 'from_evaluators.id', '=', 'events.from_evaluator_user_id')
-            ->leftJoin('users as to_evaluators', 'to_evaluators.id', '=', 'events.to_evaluator_user_id')
-            ->where('events.performance_review_id', $review->id)
-            ->orderBy('events.occurred_at')
-            ->get([
-                'events.*',
-                'actors.name as actor_name',
-                'from_evaluators.personnel_key as from_evaluator_key',
-                'to_evaluators.personnel_key as to_evaluator_key',
-            ]);
+        $reviewIds = $reviewRows->pluck('id')->filter()->map(fn ($id) => (int) $id)->unique()->values();
+        $subjectIds = $reviewRows->pluck('subject_user_id')->filter()->map(fn ($id) => (int) $id)->unique()->values();
+        $evaluatorIds = $reviewRows->pluck('evaluator_user_id')->filter()->map(fn ($id) => (int) $id)->unique()->values();
+        $cycleIds = $reviewRows->pluck('cycle_database_id')->filter()->map(fn ($id) => (int) $id)->unique()->values();
+
+        $eventsByReview = collect();
+        if ($reviewIds->isNotEmpty()) {
+            $eventsByReview = DB::table('performance_review_events as events')
+                ->leftJoin('users as actors', 'actors.id', '=', 'events.actor_user_id')
+                ->leftJoin('users as from_evaluators', 'from_evaluators.id', '=', 'events.from_evaluator_user_id')
+                ->leftJoin('users as to_evaluators', 'to_evaluators.id', '=', 'events.to_evaluator_user_id')
+                ->whereIn('events.performance_review_id', $reviewIds)
+                ->orderBy('events.performance_review_id')
+                ->orderBy('events.occurred_at')
+                ->get([
+                    'events.*',
+                    'actors.name as actor_name',
+                    'from_evaluators.personnel_key as from_evaluator_key',
+                    'to_evaluators.personnel_key as to_evaluator_key',
+                ])
+                ->groupBy(fn (object $event): int => (int) $event->performance_review_id);
+        }
+
+        $goalEventsBySubjectCycle = collect();
+        if ($subjectIds->isNotEmpty() && $cycleIds->isNotEmpty()) {
+            $goalEventsBySubjectCycle = DB::table('performance_goal_events as goal_events')
+                ->join('performance_goals as goals', 'goals.id', '=', 'goal_events.performance_goal_id')
+                ->leftJoin('users as actors', 'actors.id', '=', 'goal_events.actor_user_id')
+                ->whereIn('goals.user_id', $subjectIds)
+                ->whereIn('goals.performance_cycle_id', $cycleIds)
+                ->orderBy('goals.user_id')
+                ->orderBy('goals.performance_cycle_id')
+                ->orderBy('goal_events.created_at')
+                ->get([
+                    'goal_events.*',
+                    'goals.user_id as goal_subject_user_id',
+                    'goals.performance_cycle_id as goal_cycle_id',
+                    'goals.title as goal_title',
+                    'actors.name as actor_name',
+                ])
+                ->groupBy(fn (object $event): string => ((int) $event->goal_subject_user_id).':'.((int) $event->goal_cycle_id));
+        }
+
+        $reportingSupervisorByReport = collect();
+        if ($subjectIds->isNotEmpty()) {
+            $reportingSupervisorByReport = DB::table('performance_reporting_relationships')
+                ->whereIn('direct_report_id', $subjectIds)
+                ->where('active', true)
+                ->orderBy('id')
+                ->get(['direct_report_id', 'supervisor_id'])
+                ->groupBy(fn (object $row): int => (int) $row->direct_report_id)
+                ->map(fn (\Illuminate\Support\Collection $rows): int => (int) $rows->first()->supervisor_id);
+        }
+
+        $governanceUsers = User::query()
+            ->activePersonnel()
+            ->whereIn('role', [UserRole::Admin->value, UserRole::HR->value])
+            ->orderBy('id')
+            ->get();
+
+        $governanceIds = $governanceUsers->pluck('id')->map(fn ($id) => (int) $id);
+        $supervisorIds = $reportingSupervisorByReport->values()->map(fn ($id) => (int) $id);
+        $userIds = $subjectIds
+            ->concat($evaluatorIds)
+            ->concat($governanceIds)
+            ->concat($supervisorIds)
+            ->filter()
+            ->unique()
+            ->values();
+
+        $usersById = $userIds->isEmpty()
+            ? collect()
+            : User::query()->whereIn('id', $userIds)->get()->keyBy(fn (User $user): int => (int) $user->id);
+
+        $activeOwnersById = $userIds->isEmpty()
+            ? collect()
+            : User::query()->activePersonnel()->whereIn('id', $userIds)
+                ->get()->keyBy(fn (User $user): int => (int) $user->id);
+
+        return [
+            'activeOwnersById' => $activeOwnersById,
+            'eventsByReview' => $eventsByReview,
+            'goalEventsBySubjectCycle' => $goalEventsBySubjectCycle,
+            'reportingSupervisorByReport' => $reportingSupervisorByReport,
+            'governanceUsers' => $governanceUsers,
+            'usersById' => $usersById,
+        ];
+    }
+
+    private function reviewToArray(object $review, array $readContext = []): array
+    {
+        $events = isset($readContext['eventsByReview'])
+            ? collect($readContext['eventsByReview']->get((int) $review->id, collect()))
+            : DB::table('performance_review_events as events')
+                ->leftJoin('users as actors', 'actors.id', '=', 'events.actor_user_id')
+                ->leftJoin('users as from_evaluators', 'from_evaluators.id', '=', 'events.from_evaluator_user_id')
+                ->leftJoin('users as to_evaluators', 'to_evaluators.id', '=', 'events.to_evaluator_user_id')
+                ->where('events.performance_review_id', $review->id)
+                ->orderBy('events.occurred_at')
+                ->get([
+                    'events.*',
+                    'actors.name as actor_name',
+                    'from_evaluators.personnel_key as from_evaluator_key',
+                    'to_evaluators.personnel_key as to_evaluator_key',
+                ]);
 
         $assignmentHistory = $events->where('event_type', 'Reassigned')->map(fn (object $event) => [
             'fromEvaluatorId' => $event->from_evaluator_key,
@@ -3008,17 +3156,21 @@ class PerformanceService
             'notes' => $event->notes,
         ]);
 
-        $goalAuditTrail = DB::table('performance_goal_events as goal_events')
-            ->join('performance_goals as goals', 'goals.id', '=', 'goal_events.performance_goal_id')
-            ->leftJoin('users as actors', 'actors.id', '=', 'goal_events.actor_user_id')
-            ->where('goals.user_id', $review->subject_user_id)
-            ->where('goals.performance_cycle_id', $review->cycle_database_id)
-            ->orderBy('goal_events.created_at')
-            ->get([
-                'goal_events.*',
-                'goals.title as goal_title',
-                'actors.name as actor_name',
-            ])
+        $goalAuditRows = isset($readContext['goalEventsBySubjectCycle'])
+            ? collect($readContext['goalEventsBySubjectCycle']->get(((int) $review->subject_user_id).':'.((int) $review->cycle_database_id), collect()))
+            : DB::table('performance_goal_events as goal_events')
+                ->join('performance_goals as goals', 'goals.id', '=', 'goal_events.performance_goal_id')
+                ->leftJoin('users as actors', 'actors.id', '=', 'goal_events.actor_user_id')
+                ->where('goals.user_id', $review->subject_user_id)
+                ->where('goals.performance_cycle_id', $review->cycle_database_id)
+                ->orderBy('goal_events.created_at')
+                ->get([
+                    'goal_events.*',
+                    'goals.title as goal_title',
+                    'actors.name as actor_name',
+                ]);
+
+        $goalAuditTrail = $goalAuditRows
             ->map(fn (object $event) => [
                 'type' => $event->event_type,
                 'actor' => $event->actor_name ?? 'System',
@@ -3055,7 +3207,7 @@ class PerformanceService
             'leadership360' => ($review->assignment_basis ?? '') === '360 Leadership Review'
                 ? $this->leadership360Summary(User::query()->findOrFail($review->subject_user_id), DB::table('performance_cycles')->where('id', $review->cycle_database_id)->first())
                 : null,
-            'pipOwner' => $this->pipOwnerContextForReview($review),
+            'pipOwner' => $this->pipOwnerContextForReview($review, $readContext),
             'lockVersion' => (int) $review->lock_version,
         ];
     }
@@ -3119,8 +3271,10 @@ class PerformanceService
         ];
     }
 
-    private function resolvePipOwnerForReview(User $subject, object $review): ?User
+    private function resolvePipOwnerForReview(User $subject, object $review, ?bool &$usesGovernanceSponsor = null): ?User
     {
+        $usesGovernanceSponsor = false;
+
         $evaluatorId = isset($review->evaluator_user_id) ? (int) $review->evaluator_user_id : 0;
         if ($evaluatorId > 0 && $evaluatorId !== $subject->id) {
             $evaluator = User::query()->activePersonnel()->find($evaluatorId);
@@ -3132,6 +3286,7 @@ class PerformanceService
         $reportingSupervisorId = DB::table('performance_reporting_relationships')
             ->where('direct_report_id', $subject->id)
             ->where('active', true)
+            ->orderBy('id')
             ->value('supervisor_id');
         if ($reportingSupervisorId && (int) $reportingSupervisorId !== $subject->id) {
             $supervisor = User::query()->activePersonnel()->find((int) $reportingSupervisorId);
@@ -3159,6 +3314,7 @@ class PerformanceService
                 ->orderBy('id')
                 ->first();
             if ($owner) {
+                $usesGovernanceSponsor = true;
                 return $owner;
             }
         }
@@ -3166,8 +3322,79 @@ class PerformanceService
         return null;
     }
 
-    private function pipOwnerContextForReview(object $review): array
+    private function pipOwnerContextForReview(object $review, array $readContext = []): array
     {
+        if ($readContext !== [] && isset($readContext['usersById'])) {
+            /** @var \Illuminate\Support\Collection<int, User> $usersById */
+            $usersById = $readContext['usersById'];
+            $subject = $usersById->get((int) $review->subject_user_id);
+
+            if (! $subject) {
+                return [
+                    'id' => null,
+                    'name' => null,
+                    'authorityType' => null,
+                    'source' => null,
+                    'assignmentBasis' => null,
+                ];
+            }
+
+            $owner = null;
+            $usesGovernanceSponsor = false;
+            $evaluatorId = (int) ($review->evaluator_user_id ?? 0);
+
+            if ($evaluatorId > 0 && $evaluatorId !== (int) $subject->id) {
+                $owner = $readContext['activeOwnersById']->get($evaluatorId);
+            }
+
+            if (! $owner) {
+                $supervisorId = (int) (($readContext['reportingSupervisorByReport'] ?? collect())->get((int) $subject->id, 0));
+                if ($supervisorId > 0 && $supervisorId !== (int) $subject->id) {
+                    $owner = $readContext['activeOwnersById']->get($supervisorId);
+                }
+            }
+
+            $leadership360 = (string) ($review->assignment_basis ?? '') === '360 Leadership Review';
+            if (! $owner && $leadership360) {
+                $preferredRoles = match ($subject->role) {
+                    UserRole::HR => [UserRole::Admin],
+                    UserRole::Admin => [UserRole::HR],
+                    default => [UserRole::HR, UserRole::Admin],
+                };
+
+                $governanceUsers = collect($readContext['governanceUsers'] ?? []);
+                foreach ($preferredRoles as $role) {
+                    $owner = $governanceUsers->first(
+                        fn (User $candidate): bool => $candidate->role === $role && (int) $candidate->id !== (int) $subject->id
+                    );
+                    if ($owner) {
+                        $usesGovernanceSponsor = true;
+                        break;
+                    }
+                }
+            }
+
+            if (! $owner) {
+                return [
+                    'id' => null,
+                    'name' => null,
+                    'authorityType' => null,
+                    'source' => null,
+                    'assignmentBasis' => null,
+                ];
+            }
+
+            return [
+                'id' => $owner->personnel_key,
+                'name' => $owner->name,
+                'authorityType' => $usesGovernanceSponsor ? 'Governance Sponsor' : 'Evaluator',
+                'source' => $usesGovernanceSponsor ? 'Admin/HR Governance' : 'Review Governance',
+                'assignmentBasis' => $usesGovernanceSponsor
+                    ? 'Leadership 360 review has no single evaluator; the server resolves a non-self Admin/HR governance owner for PIP follow-through.'
+                    : 'Assigned evaluator or recorded reporting relationship.',
+            ];
+        }
+
         $subject = User::query()->find($review->subject_user_id);
         if (! $subject) {
             return [
@@ -3179,7 +3406,10 @@ class PerformanceService
             ];
         }
 
-        $owner = $this->resolvePipOwnerForReview($subject, $review);
+        $usesGovernanceSponsor = false;
+        $owner = $this->resolvePipOwnerForReview(
+            $subject, $review, $usesGovernanceSponsor
+        );
         if (! $owner) {
             return [
                 'id' => null,
@@ -3189,9 +3419,6 @@ class PerformanceService
                 'assignmentBasis' => null,
             ];
         }
-
-        $leadership360 = (string) ($review->assignment_basis ?? '') === '360 Leadership Review';
-        $usesGovernanceSponsor = $leadership360 && empty($review->evaluator_user_id);
 
         return [
             'id' => $owner->personnel_key,

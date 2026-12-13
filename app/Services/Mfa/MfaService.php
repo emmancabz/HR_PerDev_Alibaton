@@ -26,8 +26,9 @@ class MfaService
 
     public function requiresMfa(User $user): bool
     {
-        return $user->role === UserRole::Admin
+        return in_array($user->role, [UserRole::Admin, UserRole::SuperAdmin], true)
             || $user->role === UserRole::HR
+            || $user->role === UserRole::User
             || $user->mfa_enabled_at !== null;
     }
 
@@ -45,7 +46,7 @@ class MfaService
 
     public function emailNumberMatchAllowed(User $user): bool
     {
-        return $user->role !== UserRole::Admin
+        return ! in_array($user->role, [UserRole::Admin, UserRole::SuperAdmin], true)
             && filled($this->notificationEmailFor($user));
     }
 
@@ -53,7 +54,7 @@ class MfaService
     {
         // Admin password sign-in must have a TOTP authenticator configured.
         // Passkey sign-in remains a separate phishing-resistant login path.
-        if ($user->role === UserRole::Admin) {
+        if (in_array($user->role, [UserRole::Admin, UserRole::SuperAdmin], true)) {
             return $user->hasTotp();
         }
 
@@ -67,7 +68,7 @@ class MfaService
 
     public function preferredMethod(User $user): string
     {
-        if ($user->role === UserRole::Admin) {
+        if (in_array($user->role, [UserRole::Admin, UserRole::SuperAdmin], true)) {
             return 'totp';
         }
 
@@ -640,7 +641,7 @@ class MfaService
             'totp_secret' => $secret,
             'totp_last_counter' => null,
             'mfa_enabled_at' => $user->mfa_enabled_at ?? now(),
-            'mfa_default_method' => $user->role === UserRole::Admin
+            'mfa_default_method' => in_array($user->role, [UserRole::Admin, UserRole::SuperAdmin], true)
                 ? 'totp'
                 : ($user->mfa_default_method ?? 'totp'),
         ])->save();

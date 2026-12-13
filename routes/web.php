@@ -71,6 +71,114 @@ Route::middleware('auth')->group(function () {
         ->middleware('throttle:120,1')
         ->name('header-notifications.read');
 
+    Route::get('/super-admin/modules', function () {
+        return \Inertia\Inertia::render('SuperAdminModules');
+    })
+        ->middleware('permission:view_module_overview')
+        ->name('super-admin.modules.index');
+
+    Route::get('/super-admin/api/modules', [\App\Http\Controllers\SuperAdminModulesController::class, 'index'])
+        ->middleware(['permission:view_module_overview', 'throttle:30,1'])
+        ->name('super-admin.modules.api');
+
+    Route::get('/super-admin/api/dashboard', [\App\Http\Controllers\SuperAdminDashboardController::class, 'index'])
+        ->middleware(['role:super_admin', 'throttle:30,1'])
+        ->name('super-admin.dashboard.api');
+
+    Route::get('/super-admin/dashboard', function (\Illuminate\Http\Request $request) {
+        return \Inertia\Inertia::render('SuperAdminDashboard', [
+            'userName' => $request->user()->name,
+        ]);
+    })
+        ->middleware('role:super_admin')
+        ->name('super-admin.dashboard');
+
+    Route::get('/super-admin/security', function () {
+        return \Inertia\Inertia::render('SuperAdminSecurity');
+    })
+        ->middleware('permission:view_security_center')
+        ->name('super-admin.security.index');
+
+    Route::get('/super-admin/audit-logs', function () {
+        return \Inertia\Inertia::render('SuperAdminAuditLogs');
+    })
+        ->middleware('permission:view_audit_logs')
+        ->name('super-admin.audit.index');
+
+    Route::get('/super-admin/system-health', function () {
+        return \Inertia\Inertia::render('SuperAdminSystemHealth');
+    })
+        ->middleware('permission:view_system_health')
+        ->name('super-admin.health.index');
+
+    Route::get('/super-admin/system-settings', function () {
+        return \Inertia\Inertia::render('SuperAdminSystemSettings');
+    })
+        ->middleware('permission:view_system_settings')
+        ->name('super-admin.settings.index');
+
+    Route::get('/super-admin/api/system-settings', [\App\Http\Controllers\SuperAdminSettingsController::class, 'index'])
+        ->middleware(['permission:view_system_settings', 'throttle:30,1'])
+        ->name('super-admin.settings.api');
+
+    Route::get('/super-admin/api/system-health', [\App\Http\Controllers\SuperAdminHealthController::class, 'index'])
+        ->middleware(['permission:view_system_health', 'throttle:30,1'])
+        ->name('super-admin.health.api');
+
+    Route::get('/super-admin/api/audit-logs', [\App\Http\Controllers\SuperAdminAuditController::class, 'index'])
+        ->middleware(['permission:view_audit_logs', 'throttle:30,1'])
+        ->name('super-admin.audit.api');
+
+    Route::get('/super-admin/api/security', [\App\Http\Controllers\SuperAdminSecurityController::class, 'index'])
+        ->middleware(['permission:view_security_center', 'throttle:30,1'])
+        ->name('super-admin.security.api');
+
+    Route::get('/super-admin/api/roles/permissions',
+        [\App\Http\Controllers\SuperAdminRolePermissionController::class, 'index'])
+        ->middleware(['role:super_admin', 'throttle:30,1'])
+        ->name('super-admin.roles.permissions.index');
+
+    Route::patch('/super-admin/api/roles/permissions',
+        [\App\Http\Controllers\SuperAdminRolePermissionController::class, 'update'])
+        ->middleware(['role:super_admin', 'throttle:12,1'])
+        ->name('super-admin.roles.permissions.update');
+
+    Route::get('/super-admin/roles', function () {
+        return \Inertia\Inertia::render('SuperAdminRoles');
+    })
+        ->middleware('role:super_admin')
+        ->name('super-admin.roles.index');
+
+    Route::get('/super-admin/users', function () {
+        return \Inertia\Inertia::render('SuperAdminUsers');
+    })
+        ->middleware('role:super_admin')
+        ->name('super-admin.users.index');
+
+    Route::post('/super-admin/api/users', [\App\Http\Controllers\SuperAdminUserController::class, 'store'])
+        ->middleware(['role:super_admin', 'throttle:12,1'])
+        ->name('super-admin.users.store');
+
+    Route::post('/super-admin/api/users/{user}/setup-invitation', [\App\Http\Controllers\SuperAdminUserController::class, 'sendSetupInvitation'])
+        ->middleware(['role:super_admin', 'throttle:6,1'])
+        ->name('super-admin.users.setup-invitation');
+
+    Route::patch('/super-admin/api/users/{user}', [\App\Http\Controllers\SuperAdminUserController::class, 'update'])
+        ->middleware(['role:super_admin', 'throttle:30,1'])
+        ->name('super-admin.users.update');
+
+    Route::patch('/super-admin/api/users/{user}/access', [\App\Http\Controllers\SuperAdminUserController::class, 'changeAccess'])
+        ->middleware(['role:super_admin', 'throttle:12,1'])
+        ->name('super-admin.users.change-access');
+
+    Route::patch('/super-admin/api/users/{user}/role', [\App\Http\Controllers\SuperAdminUserController::class, 'changeRole'])
+        ->middleware(['role:super_admin', 'throttle:12,1'])
+        ->name('super-admin.users.change-role');
+
+    Route::get('/super-admin/api/users', [\App\Http\Controllers\SuperAdminUserController::class, 'index'])
+        ->middleware(['role:super_admin', 'throttle:60,1'])
+        ->name('super-admin.users.api');
+
     Route::get('/admin/dashboard', [DashboardController::class, 'admin'])
         ->middleware('role:admin')
         ->name('admin.dashboard');
@@ -186,13 +294,13 @@ Route::get('/recognition', [RecognitionPageController::class, 'administration'])
         Route::any('/api/performance/360/{path?}', MicroserviceProxyController::class)
             ->where('path', '.*')
             ->defaults('service', 'performance')
-            ->middleware('throttle:120,1,mfa-status')
+            ->middleware(['throttle:120,1,mfa-status', 'invalidate.read:performance'])
             ->name('performance.360.proxy');
 
         Route::any('/api/performance/user-reviews/{path?}', MicroserviceProxyController::class)
             ->where('path', '.*')
             ->defaults('service', 'performance')
-            ->middleware('throttle:120,1,mfa-status')
+            ->middleware(['throttle:120,1,mfa-status', 'invalidate.read:performance'])
             ->name('performance.user-reviews.proxy');
     } else {
     Route::prefix('performance/api')->name('performance.api.')->middleware(['throttle:120,1,mfa-status', 'invalidate.read:performance'])->group(function () {

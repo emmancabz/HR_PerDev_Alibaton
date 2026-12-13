@@ -70,14 +70,43 @@ export function useCompetencyServerStore(initial?: CompetencyPayload, actorId?: 
     const [state, render] = useState(hydratedInitial?.state ?? emptyState);
     const [saving, setSaving] = useState(false);
     const [storageError, setError] = useState('');
+    type RecoveryBatch = {
+        failedAt: string;
+        baseRevision: number;
+        message: string;
+        changes: ReturnType<typeof competencyChanges>;
+    };
+    const recovery = useRef<RecoveryBatch[]>([]);
+    const [failedSaves, setFailedSaves] = useState<RecoveryBatch[]>([]);
+
+    const discardFailedSaves = () => {
+        recovery.current = [];
+        setFailedSaves([]);
+    };
     const apply = (base: CompetencyState, updates: SetStateAction<CompetencyState>[]) => updates.reduce<CompetencyState>((s, update) => typeof update === 'function' ? update(s) : update, base);
 
-    const reload = async () => {
+    const reload = async (reconcile = false) => {
+        const requestBase = confirmed.current;
         const { data } = await axios.get<CompetencyPayload>('/competency/api/state');
+
+        // Never replace active edits or a newer committed revision
+        // with an earlier background response.
+        if (
+            !alive.current ||
+            (!reconcile && (
+                running.current ||
+                pending.current.length > 0 ||
+                confirmed.current !== requestBase
+            )) ||
+            (confirmed.current && data.revision < confirmed.current.revision)
+        ) {
+            return confirmed.current ?? data;
+        }
+
         confirmed.current = data;
         rememberCompetencyPayload(data);
         replaceSharedPersonnel(data.personnel);
-        if (alive.current) render(data.state);
+        if (alive.current && !reconcile) render(apply(data.state, pending.current));
         return data;
     };
     const flush = async () => {
@@ -85,6 +114,7 @@ export function useCompetencyServerStore(initial?: CompetencyPayload, actorId?: 
         running.current = true;
         const count = pending.current.length;
         const updates = pending.current.slice(0, count);
+        const baseRevision = confirmed.current.revision;
         const before = confirmed.current.state;
         const desired = apply(before, updates);
         try {
@@ -99,11 +129,49 @@ export function useCompetencyServerStore(initial?: CompetencyPayload, actorId?: 
                 setError('');
             }
         } catch (error) {
-            pending.current = [];
             const message = axios.isAxiosError(error) ? error.response?.data?.message ?? 'The server could not save this change. Check your connection and try again.' : 'The change could not be saved.';
             if (alive.current) setError(message);
-            // Reload also handles ambiguous network failures after a committed transaction.
-            try { await reload(); } catch { if (alive.current && confirmed.current) render(confirmed.current.state); }
+
+            // Reconcile authoritative records first. Never automatically
+            // replay an ambiguous or conflicting failed mutation.
+            try {
+                await reload(true);
+            } catch {
+                // Keep the last confirmed state if reconciliation fails.
+            }
+
+            // Include edits queued while the failed request was in flight.
+            const unsaved = competencyChanges(
+                before,
+                apply(before, pending.current)
+            );
+
+            pending.current = [];
+
+            if (timer.current) {
+                clearTimeout(timer.current);
+                timer.current = null;
+            }
+
+            if (unsaved.length) {
+                recovery.current = [
+                    ...recovery.current,
+                    {
+                        failedAt: new Date().toISOString(),
+                        baseRevision,
+                        message,
+                        changes: structuredClone(unsaved),
+                    },
+                ];
+            }
+
+            if (alive.current) {
+                setFailedSaves([...recovery.current]);
+                setError(
+                    message + ' Review preserved unsaved edits before re-entering changes.'
+                );
+                if (confirmed.current) render(confirmed.current.state);
+            }
         } finally {
             running.current = false;
             if (pending.current.length) void flush();
@@ -130,7 +198,7 @@ export function useCompetencyServerStore(initial?: CompetencyPayload, actorId?: 
         if (!hydratedInitial) void reload().catch(() => setError('Competency records could not be loaded. Try again.'));
         else void reload().catch(() => {});
         const warn = (event: BeforeUnloadEvent) => {
-            if (pending.current.length || running.current) { event.preventDefault(); event.returnValue = ''; }
+            if (pending.current.length || running.current || recovery.current.length) { event.preventDefault(); event.returnValue = ''; }
         };
         const refresh = () => {
             if (!pending.current.length && !running.current) void reload().catch(() => {});
@@ -139,5 +207,5 @@ export function useCompetencyServerStore(initial?: CompetencyPayload, actorId?: 
         window.addEventListener('focus', refresh);
         return () => { alive.current = false; window.removeEventListener('beforeunload', warn); window.removeEventListener('focus', refresh); };
     }, []);
-    return { state, setState, storageError, saving };
+    return { state, setState, storageError, saving, failedSaves, discardFailedSaves };
 }

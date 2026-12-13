@@ -134,7 +134,7 @@ export default function AdminTraining({ initialTrainingState }: Props) {
     const { auth } = usePage().props;
     const [workspace, setWorkspace] = useHashWorkspace<TrainingWorkspace>(TRAINING_WORKSPACES, "Overview");
     const [state, setState] = useState<TrainingState | null>(() => initial(initialTrainingState) ?? trainingClient.peekState(Number(auth.user.id)));
-    const [loading, setLoading] = useState(!state);
+
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
@@ -154,14 +154,12 @@ export default function AdminTraining({ initialTrainingState }: Props) {
     const workspaceExpandedSession = useRef<string | null>(null);
 
     const load = useCallback(async () => {
-        setLoading(true);
         setError("");
         try {
             setState(await trainingClient.state());
         } catch (cause) {
             setError(trainingError(cause));
         } finally {
-            setLoading(false);
         }
     }, []);
 
@@ -749,7 +747,7 @@ function CreateSessionModal({ state, busy, error, onClose, onCreate }: { state: 
     const defaultQuarter = getDefaultTrainingQuarter();
     const [quarterYear, setQuarterYear] = useState(defaultQuarter.year);
     const [quarter, setQuarter] = useState(defaultQuarter.quarter);
-    const [weekdays, setWeekdays] = useState<number[]>([]);
+    const [weekdays, setWeekdays] = useState<number[]>([1, 4, 6]);
     const facilitators = state.personnel.filter((person) => person.personType !== "Trainee");
     const startTime = startsAt.slice(11, 16);
     const endTime = endsAt.slice(11, 16);
@@ -777,7 +775,7 @@ function CreateSessionModal({ state, busy, error, onClose, onCreate }: { state: 
     return <AppModal show title="Schedule Training" description="Schedule onsite Training for the learners currently enrolled in a published Learning course." onClose={onClose} maxWidth="2xl" footer={<><button type="button" className={button} onClick={onClose} disabled={busy}>Cancel</button><button type="button" className={primary} disabled={busy || !valid} onClick={() => void submit()}>{busy ? "Scheduling…" : scheduleMode === "quarterly" ? `Schedule ${quarterlyDates.length} Sessions` : "Schedule Training"}</button></>}>
         {error && <div role="alert" className="mb-4 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">{error}</div>}
         <div className="grid gap-4 md:grid-cols-2">
-            <div className="md:col-span-2"><Field label="Learning course" required hint="All active learners currently enrolled in this course will be added automatically."><SystemSelect className={input} value={courseId} onChange={(event) => { const nextId = event.target.value; setCourseId(nextId); const nextCourse = courses.find((course) => course.id === nextId); if (nextCourse) setLabel(`${nextCourse.title} Onsite Training`); }}><option value="">Select published Learning course</option>{courses.map((course) => <option key={course.id} value={course.id}>{course.title} · {course.enrolledCount} enrolled</option>)}</SystemSelect></Field></div>
+            <div className="md:col-span-2"><Field label="Learning course" required hint="Active self-enrolled learners in the current published version will be added automatically."><SystemSelect className={input} value={courseId} onChange={(event) => { const nextId = event.target.value; setCourseId(nextId); const nextCourse = courses.find((course) => course.id === nextId); if (nextCourse) setLabel(`${nextCourse.title} Onsite Training`); }}><option value="">Select published Learning course</option>{courses.map((course) => <option key={course.id} value={course.id}>{course.title} · {course.enrolledCount} enrolled</option>)}</SystemSelect></Field></div>
             <div className="md:col-span-2"><div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Automatic participants</p><p className="mt-1 text-xs font-bold text-slate-800">{selectedCourse?.title ?? "Choose a Learning course"}</p></div><StatusPill value={enrolledCount > 0 ? `${enrolledCount} Enrolled` : "No Enrollments"} /></div><p className="mt-2 text-[11px] leading-5 text-slate-500">{enrolledCount > 0 ? `All ${enrolledCount} currently enrolled learner${enrolledCount === 1 ? "" : "s"} will be assigned to every generated onsite session automatically. The roster is captured when you schedule.` : "This course must have at least one active enrolled learner before onsite Training can be scheduled."}</p></div></div>
             <div className="md:col-span-2"><Field label="Session name" required><input className={input} value={label} onChange={(event) => setLabel(event.target.value)} /></Field></div>
             <Field label="Schedule pattern" required><SystemSelect className={input} value={scheduleMode} onChange={(event) => setScheduleMode(event.target.value as "single" | "quarterly")}><option value="single">Single session</option><option value="quarterly">Quarterly recurring schedule</option></SystemSelect></Field>

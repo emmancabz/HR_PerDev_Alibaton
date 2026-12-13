@@ -476,7 +476,7 @@ export default function AdminSuccession({ initialSuccessionState }: Props) {
     const { auth } = usePage().props;
     const [workspace, setWorkspace] = useHashWorkspace<SuccessionWorkspace>(SUCCESSION_WORKSPACES, "Overview");
     const [state, setState] = useState<SuccessionState | null>(() => initial(initialSuccessionState) ?? successionClient.peekState(Number(auth.user.id)));
-    const [loading, setLoading] = useState(!state);
+
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const [filters, setFilters] = useState<PositionFilters>(EMPTY_POSITION_FILTERS);
@@ -498,14 +498,11 @@ export default function AdminSuccession({ initialSuccessionState }: Props) {
     const workspaceCandidatePreset = useRef<CandidateFilter | null>(null);
 
     const reload = useCallback(async () => {
-        setLoading(true);
         setError("");
         try {
             setState(await successionClient.state());
         } catch (cause) {
             setError(successionError(cause));
-        } finally {
-            setLoading(false);
         }
     }, []);
 

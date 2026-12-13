@@ -6,6 +6,7 @@ import { encodeWorkspaceHash } from "@/workspaceNavigation";
 import AdminLearning from "../../Pages/AdminLearning";
 
 const client = vi.hoisted(() => ({
+    peekState: vi.fn(),
     state: vi.fn(),
     create: vi.fn(),
     createWorkingDraft: vi.fn(),
@@ -30,7 +31,18 @@ vi.mock("@/Layouts/AuthenticatedLayout", () => ({
     HeaderActions: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     HeaderFilters: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock("@inertiajs/react", () => ({ Head: () => null }));
+const pageActor = vi.hoisted(() => ({
+    id: 1,
+    role: "admin",
+    name: "Test Admin",
+}));
+
+vi.mock("@inertiajs/react", () => ({
+    Head: () => null,
+    usePage: () => ({
+        props: { auth: { user: pageActor } },
+    }),
+}));
 vi.mock("../../Pages/CourseBuilder", () => ({
     default: ({ initialDraft }: { initialDraft: { title: string } }) => {
         if (initialDraft.title === "Broken persisted draft")
@@ -207,7 +219,12 @@ async function navigateWorkspace(workspace: string) {
 
 describe("Learning state and final Admin overview", () => {
     beforeEach(() => {
-        vi.clearAllMocks();
+        pageActor.id = 1;
+        pageActor.role = "admin";
+        pageActor.name = "Test Admin";
+        vi.resetAllMocks();
+        client.peekState.mockReturnValue(null);
+        client.state.mockResolvedValue(emptyState);
         window.location.hash = encodeWorkspaceHash("Overview");
     });
 
@@ -284,6 +301,7 @@ describe("Learning state and final Admin overview", () => {
     });
 
     it("opens Learning details in centered modals instead of side drawers", async () => {
+        client.state.mockResolvedValue(populatedState);
         const user = userEvent.setup();
         render(<AdminLearning initialLearningState={populatedState} />);
 
@@ -336,8 +354,12 @@ describe("Learning state and final Admin overview", () => {
             ...hrState,
             courses: [{ ...hrState.courses[0], draftDetail: correctedDraft }],
         };
-        client.state.mockResolvedValueOnce(correctedState);
+        client.state.mockResolvedValueOnce(hrState)
+            .mockResolvedValueOnce(correctedState);
         const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        pageActor.id = 4;
+        pageActor.role = "hr";
+        pageActor.name = "Test HR";
         render(<AdminLearning initialLearningState={hrState} />);
         await navigateWorkspace("Courses");
         await user.click(screen.getByRole("button", { name: "Open Broken persisted draft" }));

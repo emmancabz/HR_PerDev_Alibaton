@@ -9,6 +9,17 @@ use Symfony\Component\HttpFoundation\Response;
 
 class InvalidateReadModelCache
 {
+    private const DEPENDENCIES = [
+        'performance' => ['succession'],
+        'competency' => ['learning', 'training', 'succession'],
+        'learning' => ['competency', 'training', 'succession'],
+        'training' => ['competency', 'succession'],
+        'users' => [
+            'performance', 'competency', 'learning',
+            'training', 'succession', 'recognition',
+        ],
+    ];
+
     public function handle(Request $request, Closure $next, string $domain): Response
     {
         $response = $next($request);
@@ -34,23 +45,22 @@ class InvalidateReadModelCache
                     ? $responsePayload['data']
                     : null;
 
-            ReadModelCache::bump($domain);
+            $domains = array_unique(array_merge(
+                [$domain],
+                ['dashboard', 'reports', 'users', 'notifications'],
+                self::DEPENDENCIES[$domain] ?? [],
+            ));
 
-            if ($returnedState !== null && $request->user()) {
-                ReadModelCache::put($domain, $request->user(), $returnedState);
+            foreach ($domains as $dependent) {
+                ReadModelCache::bump($dependent);
             }
 
-            // Most operational writes only affect cross-module summaries. Personnel
-            // changes are different: role/audience/manager changes can affect every
-            // domain, so only the users domain fans out broadly.
-            $dependents = $domain === 'users'
-                ? array_values(array_diff(ReadModelCache::LIVE_DOMAINS, ['users']))
-                : ['dashboard', 'reports'];
-
-            foreach ($dependents as $dependent) {
-                if ($dependent !== $domain) {
-                    ReadModelCache::bump($dependent);
-                }
+            if ($returnedState !== null && $request->user()) {
+                ReadModelCache::put(
+                    $domain,
+                    $request->user(),
+                    $returnedState
+                );
             }
         }
 

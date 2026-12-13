@@ -236,6 +236,7 @@ export type LearningState = {
     actor: { id: number; name: string; role: string };
     courses: CourseSummary[];
     catalog: CourseSummary[];
+    recommendations: any[];
     personnel: Personnel[];
     governanceActors: GovernanceActor[];
     sourceLibrary: SourceDocument[];
@@ -620,6 +621,7 @@ function normalizeCourseSummary(value: unknown, actorId: number): CourseSummary 
 const learningCollections = [
     "courses",
     "catalog",
+    "recommendations",
     "personnel",
     "governanceActors",
     "sourceLibrary",
@@ -709,6 +711,7 @@ export function normalizeLearningState(value: unknown): LearningState {
         catalog: collection<unknown>(source, "catalog").map((course) =>
             normalizeCourseSummary(course, actorRecord.id as number),
         ),
+        recommendations: collection<any>(source, "recommendations"),
         personnel: collection<unknown>(source, "personnel").map((person) => {
             const item = record(person);
             return {

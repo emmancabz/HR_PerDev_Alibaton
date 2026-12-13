@@ -11,7 +11,9 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -85,6 +87,39 @@ class DashboardController extends Controller
         ]);
     }
 
+    public function state(Request $request): JsonResponse
+    {
+        $actor = $request->user();
+        $role = $actor->role instanceof UserRole ? $actor->role : UserRole::User;
+
+        $payload = ReadModelCache::remember('dashboard', $actor, function () use ($actor, $role): array {
+            if ($role === UserRole::Admin) {
+                return [
+                    'kind' => 'admin',
+                    'dashboard' => $this->adminDashboardState($actor),
+                ];
+            }
+
+            if ($role === UserRole::HR) {
+                return [
+                    'kind' => 'hr',
+                    'dashboard' => $this->hrDashboardState($actor),
+                ];
+            }
+
+            $persona = app(UserPersonaResolver::class)->resolve($actor);
+
+            return [
+                'kind' => 'user',
+                'persona' => $persona->value,
+                'dashboard' => $this->userDashboardState($actor),
+                'team' => $this->userTeamState($actor, $persona),
+            ];
+        });
+
+        return response()->json(['data' => $payload]);
+    }
+
     public function redirectToOwnedDashboard(User $user): RedirectResponse
     {
         $role = $user->role instanceof UserRole ? $user->role : UserRole::User;
@@ -101,17 +136,25 @@ class DashboardController extends Controller
      */
     private function adminDashboardState(User $actor, bool $forHr = false): array
     {
-        $activeWorkforce = User::query()
-            ->activePersonnel()
-            ->when($forHr, fn ($query) => $query->where('role', '!=', UserRole::Admin->value))
-            ->count();
-        $performance = $this->adminPerformanceSnapshot();
-        $competency = $this->adminCompetencySnapshot();
-        $learning = $this->adminLearningSnapshot();
-        $training = $this->adminTrainingSnapshot();
-        $succession = $this->adminSuccessionSnapshot();
-        $recognition = $this->adminRecognitionSnapshot();
-        $security = $forHr ? ['flagged' => 0] : $this->adminSecuritySnapshot();
+        // HostForge's managed database has measurable per-query round-trip latency.
+        // Cache only aggregate dashboard summaries for a few seconds so routine
+        // navigation does not recompute 30+ cross-module queries on every visit.
+        // Detailed module pages remain authoritative/live.
+        $cacheKey = 'dashboard:aggregate:v3:g'
+            .ReadModelCache::generation('dashboard')
+            .':'.($forHr ? 'hr' : 'admin');
+        $build = function () use ($forHr): array {
+            $activeWorkforce = User::query()
+                ->activePersonnel()
+                ->when($forHr, fn ($query) => $query->where('role', '!=', UserRole::Admin->value))
+                ->count();
+            $performance = $this->adminPerformanceSnapshot();
+            $competency = $this->adminCompetencySnapshot();
+            $learning = $this->adminLearningSnapshot();
+            $training = $this->adminTrainingSnapshot();
+            $succession = $this->adminSuccessionSnapshot();
+            $recognition = $this->adminRecognitionSnapshot();
+            $security = $forHr ? ['flagged' => 0] : $this->adminSecuritySnapshot();
 
         return [
             'stats' => [
@@ -133,8 +176,15 @@ class DashboardController extends Controller
             ],
             'upcoming' => $this->adminUpcomingItems($performance),
             'recentActivities' => $this->adminRecentActivities(),
-            'workforceByDepartment' => $this->workforceByDepartment(excludeAdmins: $forHr),
-        ];
+                'workforceByDepartment' => $this->workforceByDepartment(excludeAdmins: $forHr),
+            ];
+        };
+
+        if (! app()->environment('production')) {
+            return $build();
+        }
+
+        return Cache::remember($cacheKey, now()->addSeconds(15), $build);
     }
 
     /** @return array<string, mixed> */

@@ -28,7 +28,10 @@ class MfaChallengeController extends Controller
             return $this->expiredLoginRedirect();
         }
 
-        if ($mfa->hasPrimaryFactor($user)) {
+        if (
+            $mfa->hasPrimaryFactor($user)
+            && ! $request->session()->has('mfa.setup_recovery_codes')
+        ) {
             $delivery = $mfa->createAndDeliverChallenge($user, $request);
             $request->session()->put([
                 'mfa.challenge_uuid' => $delivery['challenge']->uuid,
@@ -79,6 +82,10 @@ class MfaChallengeController extends Controller
             return $this->expiredLoginRedirect();
         }
 
+        if ($mfa->hasPrimaryFactor($user)) {
+            return redirect()->route('mfa.setup');
+        }
+
         $enrollment = $mfa->beginTotpEnrollment($user);
 
         $request->session()->put([
@@ -95,6 +102,10 @@ class MfaChallengeController extends Controller
 
         if (! $user) {
             return $this->expiredLoginRedirect();
+        }
+
+        if ($mfa->hasPrimaryFactor($user)) {
+            return redirect()->route('mfa.setup');
         }
 
         $validated = $request->validate([

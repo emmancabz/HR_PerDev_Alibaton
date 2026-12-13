@@ -123,6 +123,46 @@ class PerformanceStateController extends Controller
             'development.traineeJourneys' => ['present', 'array', 'max:1000'],
             'development.traineeJourneys.*.id' => ['required', 'string', 'max:160'],
             'development.traineeJourneys.*.traineeId' => ['required', 'string', 'max:160'],
+
+            // Preserve the governed Development payload through validation.
+            'development.feedbackRecords.*.cycleId' => ['nullable', 'string', 'max:160'],
+            'development.feedbackRecords.*.relatedReviewId' => ['nullable', 'string', 'max:160'],
+            'development.feedbackRecords.*.recordType' => ['sometimes', 'in:1:1 Check-in,Feedback Note,Coaching Action'],
+            'development.feedbackRecords.*.coachingAction' => ['nullable', 'string', 'max:10000'],
+            'development.feedbackRecords.*.linkedGoalIds' => ['sometimes', 'array', 'max:1000'],
+            'development.feedbackRecords.*.linkedGoalIds.*' => ['string', 'max:160'],
+            'development.feedbackRecords.*.followUpDate' => ['nullable', 'date'],
+            'development.feedbackRecords.*.visibility' => ['sometimes', 'in:Employee & Manager,Manager & HR,HR Only'],
+            'development.feedbackRecords.*.createdAt' => ['nullable', 'date'],
+            'development.feedbackRecords.*.updatedAt' => ['nullable', 'date'],
+            'development.feedbackRecords.*.lockVersion' => ['sometimes', 'integer', 'min:1'],
+
+            'development.pips.*.performanceConcern' => ['required', 'string', 'max:10000'],
+            'development.pips.*.expectedImprovement' => ['required', 'string', 'max:10000'],
+            'development.pips.*.actionItems' => ['present', 'array', 'max:100'],
+            'development.pips.*.actionItems.*' => ['string', 'max:2000'],
+            'development.pips.*.startDate' => ['required', 'date'],
+            'development.pips.*.targetEndDate' => ['required', 'date'],
+            'development.pips.*.assignedManagerId' => ['required', 'string', 'max:160'],
+            'development.pips.*.status' => ['required', 'in:Active,On Track,Extended,Completed,Escalated for HR Review'],
+            'development.pips.*.milestones' => ['sometimes', 'array', 'max:1000'],
+            'development.pips.*.progressNotes' => ['sometimes', 'array', 'max:1000'],
+            'development.pips.*.developmentActions' => ['sometimes', 'array', 'max:1000'],
+            'development.pips.*.outcomeNotes' => ['nullable', 'string', 'max:10000'],
+            'development.pips.*.hrReviewNotes' => ['nullable', 'string', 'max:10000'],
+            'development.pips.*.createdBy' => ['nullable', 'string', 'max:160'],
+            'development.pips.*.createdAt' => ['nullable', 'date'],
+            'development.pips.*.updatedAt' => ['nullable', 'date'],
+            'development.pips.*.lockVersion' => ['sometimes', 'integer', 'min:1'],
+
+            'development.traineeJourneys.*.cycleId' => ['nullable', 'string', 'max:160'],
+            'development.traineeJourneys.*.currentStage' => ['required', 'string', 'max:160'],
+            'development.traineeJourneys.*.milestones' => ['sometimes', 'array', 'max:1000'],
+            'development.traineeJourneys.*.developmentActionIds' => ['sometimes', 'array', 'max:1000'],
+            'development.traineeJourneys.*.developmentActionIds.*' => ['string', 'max:160'],
+            'development.traineeJourneys.*.updatedAt' => ['nullable', 'date'],
+            'development.traineeJourneys.*.lockVersion' => ['sometimes', 'integer', 'min:1'],
+
         ]);
 
         return response()->json(['data' => $this->performance->syncDevelopment($request->user(), $validated['development'])]);

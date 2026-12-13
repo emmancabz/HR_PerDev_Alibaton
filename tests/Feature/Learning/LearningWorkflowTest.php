@@ -401,6 +401,45 @@ class LearningWorkflowTest extends TestCase
         ]);
     }
 
+    public function test_hr_linked_recommendation_and_published_course_are_exposed_to_the_correct_learner_lms_state(): void
+    {
+        [$hr, $adminPublisher, $otherAdmin] = $this->actors();
+        $learner = $this->learner('Recommended');
+        $otherLearner = $this->learner('OtherRecommendation');
+        $published = $this->publish($hr, $adminPublisher, $otherAdmin);
+
+        $requestId = app(LearningRequestService::class)->receive($hr, [
+            'sourceRecommendationId' => 'rec-lms-state-1',
+            'personnelKey' => $learner->personnel_key,
+            'sourceAssessmentId' => 'assessment-lms-state-1',
+            'sourceAssessmentVersion' => 1,
+            'competencyId' => 'comp-lms-state-1',
+            'competencyVersion' => 1,
+            'competencyName' => 'Operational Handover',
+            'requiredLevel' => 3,
+            'validatedLevel' => 2,
+            'title' => 'Strengthen operational handover',
+            'note' => 'Review the published handover course before reassessment.',
+            'recommendedByName' => 'Competency Reviewer',
+        ]);
+        app(LearningRequestService::class)->act($hr, $requestId, 'Triage', []);
+        app(LearningRequestService::class)->act($hr, $requestId, 'Link Course', [
+            'courseId' => $published->course_id,
+            'courseVersionId' => $published->id,
+        ]);
+
+        $learnerState = app(LearningCourseService::class)->state($learner->fresh());
+        $otherState = app(LearningCourseService::class)->state($otherLearner->fresh());
+
+        $this->assertCount(1, $learnerState['recommendations']);
+        $this->assertSame($requestId, $learnerState['recommendations'][0]['id']);
+        $this->assertSame($published->id, $learnerState['recommendations'][0]['linked_course_version_id']);
+        $this->assertSame('Operational Handover', $learnerState['recommendations'][0]['related_competency']);
+        $this->assertTrue(collect($learnerState['catalog'])->contains(fn (array $course) => $course['publishedVersionId'] === $published->id));
+        $this->assertCount(0, $otherState['recommendations']);
+        $this->assertSame(0, LearningAssignment::where('learner_id', $learner->id)->count(), 'A recommendation must not auto-enroll the learner.');
+    }
+
     public function test_linking_recommendation_does_not_resolve_it_or_modify_competency(): void
     {
         [$admin,$reviewer,$publisher]=$this->actors();$learner=$this->learner('A');$v1=$this->publish($admin,$reviewer,$publisher);$id=app(LearningRequestService::class)->receive($admin,['sourceRecommendationId'=>'rec-2','personnelKey'=>$learner->personnel_key,'sourceAssessmentId'=>'final-1','sourceAssessmentVersion'=>4,'competencyId'=>'comp-1','competencyVersion'=>2,'competencyName'=>'Safety','requiredLevel'=>3,'validatedLevel'=>2,'title'=>'Develop safety','note'=>'Human review required','recommendedByName'=>'Reviewer']);app(LearningRequestService::class)->act($admin,$id,'Triage',[]);app(LearningRequestService::class)->act($admin,$id,'Link Course',['courseId'=>$v1->course_id,'courseVersionId'=>$v1->id]);
@@ -542,7 +581,7 @@ class LearningWorkflowTest extends TestCase
     public function test_attempt_start_response_never_exposes_correct_answers_or_explanations(): void
     {
         [$admin,$reviewer,$publisher]=$this->actors();$learner=$this->learner('Leak');$v1=$this->publish($admin,$reviewer,$publisher);$assignment=LearningAssignment::find(app(LearningAssignmentService::class)->assign($admin,$v1,$this->assignment([$learner->id]))[0]);$lesson=LearningCourseLesson::whereIn('module_id',DB::table('learning_course_modules')->where('course_version_id',$v1->id)->pluck('id'))->firstOrFail();app(LearningDeliveryService::class)->recordLesson($learner,$assignment,$lesson->id,true);$assessment=LearningAssessment::where('course_version_id',$v1->id)->where('assessment_type','Knowledge Check')->firstOrFail();
-        $response=$this->withHeaders($this->internalHeaders($learner))->postJson(route('learning.api.attempts.start',['assignment'=>$assignment,'assessment'=>$assessment]));$response->assertCreated();$json=json_encode($response->json());$this->assertStringNotContainsString('"correct"',$json);$this->assertStringNotContainsString('"explanation"',$json);
+        $response=$this->actingAs($learner)->postJson(route('learning.api.attempts.start',['assignment'=>$assignment,'assessment'=>$assessment]));$response->assertCreated();$json=json_encode($response->json());$this->assertStringNotContainsString('"correct"',$json);$this->assertStringNotContainsString('"explanation"',$json);
     }
 
     public function test_archive_retires_working_state_and_rejects_content_review_ai_governance_and_material_mutations(): void
@@ -604,6 +643,147 @@ class LearningWorkflowTest extends TestCase
         try { app(LearningRequestService::class)->act($admin,$request,'Manual Resolve',['reason'=>'Administrative exception','resolutionPolicy'=>'Administrative closure without competency outcome']);$this->fail('HR used the Admin-only manual policy.'); } catch (AuthorizationException) {}
         app(LearningRequestService::class)->act($reviewer,$request,'Manual Resolve',['reason'=>'Documented administrative closure','resolutionPolicy'=>'Administrative closure without competency outcome']);
         $this->assertDatabaseHas('learning_requests',['id'=>$request,'status'=>'Resolved','validated_level'=>1]);$this->assertDatabaseHas('learning_request_actions',['learning_request_id'=>$request,'action'=>'Manual Resolve','reason'=>'Documented administrative closure']);$this->assertDatabaseCount('learning_competency_evidence',0);
+    }
+
+    public function test_learning_request_preserves_original_assignment_and_completion_lineage(): void
+    {
+        [$admin, $reviewer, $publisher] = $this->actors();
+
+        $learner = $this->learner('Original');
+        $other = $this->learner('Other');
+
+        $version = $this->publish($admin, $reviewer, $publisher);
+
+        $service = app(LearningRequestService::class);
+
+        $request = $service->receive($admin, [
+            'sourceRecommendationId' => 'rec-lineage',
+            'personnelKey' => $learner->personnel_key,
+            'sourceAssessmentId' => 'assessment-lineage',
+            'sourceAssessmentVersion' => 1,
+            'competencyId' => 'comp-1',
+            'competencyVersion' => 1,
+            'competencyName' => 'Safety',
+            'requiredLevel' => 3,
+            'validatedLevel' => 1,
+            'title' => 'Development',
+            'note' => 'Exact lineage is required.',
+            'recommendedByName' => 'Reviewer',
+        ]);
+
+        $service->act($admin, $request, 'Triage', []);
+
+        $service->act($admin, $request, 'Link Course', [
+            'courseId' => $version->course_id,
+            'courseVersionId' => $version->id,
+        ]);
+
+        $assignments = app(LearningAssignmentService::class);
+
+        $originalId = $assignments->assign(
+            $admin,
+            $version,
+            $this->assignment([$learner->id])
+        )[0];
+
+        $otherId = $assignments->assign(
+            $admin,
+            $version,
+            $this->assignment([$other->id])
+        )[0];
+
+        try {
+            $service->act($admin, $request, 'Assigned', [
+                'assignmentId' => $otherId,
+            ]);
+
+            $this->fail('Another learner assignment was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('assignmentId', $exception->errors());
+        }
+
+        try {
+            $service->act($admin, $request, 'Assigned', [
+                'assignmentId' => $originalId,
+                'courseVersionId' => (string) Str::uuid(),
+            ]);
+
+            $this->fail('The linked course version was replaced.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('courseVersionId', $exception->errors());
+        }
+
+        $service->act($admin, $request, 'Assigned', [
+            'assignmentId' => $originalId,
+        ]);
+
+        // Complete the other learner's course using the real delivery service.
+        // The recommended learner's request must remain assigned.
+
+        $delivery = app(LearningDeliveryService::class);
+
+        $lesson = LearningCourseLesson::whereIn(
+            'module_id',
+            DB::table('learning_course_modules')
+                ->where('course_version_id', $version->id)
+                ->pluck('id')
+        )->firstOrFail();
+
+        $assessment = LearningAssessment::where(
+            'course_version_id',
+            $version->id
+        )->where('assessment_type', 'Knowledge Check')->firstOrFail();
+
+        $complete = function ($person, $id) use ($delivery, $lesson, $assessment) {
+            $assignment = LearningAssignment::findOrFail($id);
+
+            $delivery->recordLesson($person, $assignment, $lesson->id, true);
+
+            $attempt = $delivery->startAttempt(
+                $person,
+                $assignment->fresh(),
+                $assessment
+            );
+
+            $question = $attempt->question_snapshot[0];
+            $correct = collect($question['options'])->firstWhere('correct', true)['id'];
+
+            $delivery->submitAttempt($person, $attempt, [[
+                'questionId' => $question['id'],
+                'optionIds' => [$correct],
+            ]]);
+        };
+
+        $complete($other, $otherId);
+
+        try {
+            $service->act($admin, $request, 'Resolve', [
+                'assignmentId' => $otherId,
+            ]);
+
+            $this->fail('Another learner completion resolved the request.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('assignmentId', $exception->errors());
+        }
+
+        $this->assertDatabaseHas('learning_requests', [
+            'id' => $request,
+            'status' => 'Assigned',
+            'assignment_id' => $originalId,
+            'linked_course_version_id' => $version->id,
+        ]);
+
+        $complete($learner, $originalId);
+
+        $service->act($admin, $request, 'Resolve', []);
+
+        $this->assertDatabaseHas('learning_requests', [
+            'id' => $request,
+            'status' => 'Resolved',
+            'assignment_id' => $originalId,
+            'linked_course_version_id' => $version->id,
+            'validated_level' => 1,
+        ]);
     }
 
     public function test_assignment_defaults_and_renewal_source_lineage_are_applied(): void
@@ -693,9 +873,9 @@ class LearningWorkflowTest extends TestCase
     public function test_learning_http_authorization_and_validation_are_server_enforced(): void
     {
         [$admin,$reviewer,$publisher]=$this->actors();$learner=$this->learner('Http');$draft=$this->draft($admin,$reviewer,$publisher);
-        $this->withHeaders($this->internalHeaders($learner))->putJson(route('learning.api.versions.save',['version'=>$draft]),$this->payload($admin,$reviewer,$publisher))->assertForbidden();
-        $this->withHeaders($this->internalHeaders($reviewer))->postJson(route('learning.api.versions.review',['version'=>$draft]),[])->assertForbidden();
-        $this->withHeaders($this->internalHeaders($admin))->postJson(route('learning.api.versions.review',['version'=>$draft]),[])->assertOk();
+        $this->actingAs($learner)->putJson(route('learning.api.versions.save',['version'=>$draft]),$this->payload($admin,$reviewer,$publisher))->assertForbidden();
+        $this->actingAs($reviewer)->postJson(route('learning.api.versions.review',['version'=>$draft]),[])->assertForbidden();
+        $this->actingAs($admin)->postJson(route('learning.api.versions.review',['version'=>$draft]),[])->assertOk();
     }
 
     public function test_assignment_migration_is_explicit_version_pinned_and_preserves_cancelled_history(): void

@@ -60,6 +60,7 @@ export default function MfaChallenge({
         ),
     );
     const completionStarted = useRef(false);
+    const verificationStarted = useRef(false);
 
     const verifyForm = useForm({ method: initialMethod, code: '' });
     const resendForm = useForm({});
@@ -158,8 +159,28 @@ export default function MfaChallenge({
         return () => window.clearInterval(interval);
     }, [method, challenge.uuid]);
 
+    const validAlternativeCode =
+        method === 'totp'
+            ? /^\d{6}$/.test(verifyForm.data.code)
+            : method === 'recovery_code' &&
+              verifyForm.data.code.trim() !== '';
+
     const submitAlternative = () => {
-        verifyForm.post(route('mfa.challenge.verify'));
+        if (
+            verificationStarted.current ||
+            verifyForm.processing ||
+            !validAlternativeCode
+        ) {
+            return;
+        }
+
+        verificationStarted.current = true;
+
+        verifyForm.post(route('mfa.challenge.verify'), {
+            onFinish: () => {
+                verificationStarted.current = false;
+            },
+        });
     };
 
     const expired = seconds <= 0 || state === 'expired';
@@ -333,7 +354,7 @@ export default function MfaChallenge({
 
                             <button
                                 type="submit"
-                                disabled={verifyForm.processing || verifyForm.data.code.trim() === ''}
+                                disabled={verifyForm.processing || !validAlternativeCode}
                                 className="mt-4 w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
                             >
                                 Continue

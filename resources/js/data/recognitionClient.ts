@@ -1,12 +1,12 @@
-import axios from "axios";
+import axios, { type AxiosRequestConfig } from "axios";
+import { createReadModelStateCache } from "./readModelStateCache";
 import { normalizeRecognitionState, type RecognitionState } from "./recognition";
 
 const responseData = (response: unknown): unknown => (response as { data?: { data?: unknown } })?.data?.data;
-let recognitionStateCache: RecognitionState | null = null;
-let recognitionStateRequest: Promise<RecognitionState> | null = null;
+const cache = createReadModelStateCache<RecognitionState>();
 const RECOGNITION_CACHE_MAX_AGE_MS = 30 * 60 * 1000;
 
-const recognitionStorageKey = (actorId: number) => `pd:recognition-state:v1:${actorId}`;
+const recognitionStorageKey = (actorId: number) => `pd:recognition-state:v2:${actorId}`;
 
 const readPersistedRecognitionState = (actorId: number): RecognitionState | null => {
     if (typeof window === "undefined" || !Number.isFinite(actorId) || actorId < 1) return null;
@@ -27,8 +27,7 @@ const readPersistedRecognitionState = (actorId: number): RecognitionState | null
 };
 
 const rememberRecognitionState = (state: RecognitionState): RecognitionState => {
-    recognitionStateCache = state;
-    if (typeof window !== "undefined" && Number(state.actor.id) > 0) {
+    if (typeof window !== "undefined" && Number(state.actor?.id) > 0) {
         try {
             window.sessionStorage.setItem(
                 recognitionStorageKey(Number(state.actor.id)),
@@ -39,30 +38,69 @@ const rememberRecognitionState = (state: RecognitionState): RecognitionState => 
     return state;
 };
 
-async function fetchRecognitionState(): Promise<RecognitionState> {
-    if (recognitionStateRequest) return recognitionStateRequest;
-    recognitionStateRequest = axios.get("/recognition/api/state", { timeout: 20_000 })
-        .then((response) => rememberRecognitionState(normalizeRecognitionState(responseData(response))))
-        .finally(() => { recognitionStateRequest = null; });
-    return recognitionStateRequest;
+
+function fetchRecognitionState(): Promise<RecognitionState> {
+    return cache.read(() =>
+        axios.get("/recognition/api/state", { timeout: 20_000 })
+            .then(response => normalizeRecognitionState(responseData(response)))
+    ).then(rememberRecognitionState);
 }
+
+
+function clearPersistedState(): void {
+    if (typeof window === "undefined") return;
+
+    try {
+        const storage = window.sessionStorage;
+        const keys = Object.keys(storage);
+
+        for (const key of keys) {
+            if (key.startsWith("pd:recognition-state:v2:")) {
+                storage.removeItem(key);
+            }
+        }
+    } catch {}
+}
+
+function afterWrite<T>(request: Promise<T>): Promise<T> {
+    return cache.afterWrite(request).then(result => {
+        clearPersistedState();
+        return result;
+    });
+}
+
+const post = (
+    url: string,
+    payload?: unknown,
+    config?: AxiosRequestConfig,
+) => afterWrite(axios.post(url, payload, config));
+
+const put = (
+    url: string,
+    payload?: unknown,
+    config?: AxiosRequestConfig,
+) => afterWrite(axios.put(url, payload, config));
 
 export const recognitionClient = {
     peekState: (actorId?: number) => {
-        if (recognitionStateCache && (!actorId || Number(recognitionStateCache.actor.id) === actorId)) return recognitionStateCache;
-        if (!actorId) return null;
-        const persisted = readPersistedRecognitionState(actorId);
-        if (persisted) recognitionStateCache = persisted;
-        return persisted;
+        const current = cache.peek();
+
+        if (current && (!actorId || Number(current.actor?.id) === actorId)) {
+            return current;
+        }
+
+        return actorId
+            ? readPersistedRecognitionState(actorId)
+            : null;
     },
     state: fetchRecognitionState,
-    create: (payload: unknown) => axios.post("/recognition/api/records", payload),
-    update: (id: string, payload: unknown) => axios.put(`/recognition/api/records/${id}`, payload),
-    submit: (id: string) => axios.post(`/recognition/api/records/${id}/submit`),
-    decide: (id: string, decision: "Recognized" | "Declined", reason?: string) => axios.post(`/recognition/api/records/${id}/decision`, { decision, reason }),
-    revoke: (id: string, reason: string) => axios.post(`/recognition/api/records/${id}/revoke`, { reason }),
-    createCategory: (payload: unknown) => axios.post("/recognition/api/categories", payload),
-    updateCategory: (id: string, payload: unknown) => axios.put(`/recognition/api/categories/${id}`, payload),
+    create: (payload: unknown) => post("/recognition/api/records", payload),
+    update: (id: string, payload: unknown) => put(`/recognition/api/records/${id}`, payload),
+    submit: (id: string) => post(`/recognition/api/records/${id}/submit`),
+    decide: (id: string, decision: "Recognized" | "Declined", reason?: string) => post(`/recognition/api/records/${id}/decision`, { decision, reason }),
+    revoke: (id: string, reason: string) => post(`/recognition/api/records/${id}/revoke`, { reason }),
+    createCategory: (payload: unknown) => post("/recognition/api/categories", payload),
+    updateCategory: (id: string, payload: unknown) => put(`/recognition/api/categories/${id}`, payload),
 };
 
 export function recognitionError(error: unknown): string {

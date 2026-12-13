@@ -28,6 +28,7 @@ class AuthenticatedSessionController extends Controller
     public function store(LoginRequest $request, MfaService $mfa): RedirectResponse
     {
         $user = $request->authenticate();
+        $request->session()->forget('mfa');
         $requiresMfa = $mfa->requiresMfa($user);
 
         if ($requiresMfa) {

@@ -84,6 +84,134 @@ class SuccessionWorkflowTest extends TestCase
         }
     }
 
+    public function test_reassessment_rejects_older_versions_and_preserves_finalized_history(): void
+    {
+        [, $nomination] = $this->nomination();
+
+        $first = $this->succession->createAssessment(
+            $this->hr,
+            $nomination,
+            $this->assessmentPayload()
+        );
+
+        $this->succession->finalizeAssessment(
+            $this->admin,
+            $first
+        );
+
+        $originalSnapshot = $first->fresh()->getAttributes();
+
+        $second = $this->succession->reopenAssessment(
+            $this->hr,
+            $first->fresh(),
+            'Scheduled reassessment'
+        );
+
+        $this->assertSame(2, $second->version);
+
+        $this->succession->finalizeAssessment(
+            $this->admin,
+            $second
+        );
+
+        try {
+            $this->succession->reopenAssessment(
+                $this->hr,
+                $first->fresh(),
+                'Attempt to reopen an older version'
+            );
+
+            $this->fail('An older finalized assessment was reopened.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey(
+                'assessment',
+                $exception->errors()
+            );
+        }
+
+        $third = $this->succession->reopenAssessment(
+            $this->hr,
+            $second->fresh(),
+            'Continue the latest assessment lineage'
+        );
+
+        $this->assertSame(3, $third->version);
+        $this->assertSame($second->id, $third->supersedes_id);
+        $this->assertSame('Draft', $third->status);
+
+        $this->assertSame(
+            $originalSnapshot,
+            $first->fresh()->getAttributes()
+        );
+
+        $this->assertSame(
+            'Finalized',
+            $second->fresh()->status
+        );
+
+        $this->assertSame(
+            'Operations Supervisor',
+            $this->candidate->fresh()->position
+        );
+    }
+
+    public function test_development_action_requires_complete_source_reference(): void
+    {
+        [, $nomination] = $this->nomination();
+
+        $plan = $this->succession->createPlan(
+            $this->admin,
+            $nomination,
+            [
+                'title' => 'Leadership development',
+                'objective' => 'Improve operational readiness.',
+                'ownerId' => $this->hr->id,
+            ]
+        );
+
+        try {
+            $this->succession->saveAction(
+                $this->hr,
+                $plan,
+                [
+                    'actionType' => 'Learning',
+                    'title' => 'Leadership course',
+                    'sourceModule' => null,
+                    'sourceRecordId' => 'unidentified-record',
+                    'status' => 'Planned',
+                ]
+            );
+
+            $this->fail('An incomplete source reference was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey(
+                'sourceModule',
+                $exception->errors()
+            );
+        }
+
+        $this->assertDatabaseCount(
+            'succession_development_actions',
+            0
+        );
+
+        $action = $this->succession->saveAction(
+            $this->hr,
+            $plan,
+            [
+                'actionType' => 'Mentoring',
+                'title' => 'Supervisor mentoring',
+                'status' => 'Planned',
+            ]
+        );
+
+        $this->assertSame('Planned', $action->status);
+        $this->assertDatabaseCount(
+            'succession_development_actions',
+            1
+        );
+    }
+
     public function test_certificate_evidence_remains_owned_by_learning_and_training(): void
     {
         [, $nomination] = $this->nomination();

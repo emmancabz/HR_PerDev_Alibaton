@@ -75,12 +75,22 @@ class AdminDashboardWorkflowTest extends TestCase
             'updated_at' => now(),
         ]);
 
+        // Verify the hydrated dashboard and its operational metrics.
         $this->actingAs($admin)
             ->get(route('admin.dashboard'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('AdminDashboard')
                 ->where('userName', $admin->name)
+                ->where('dashboard.stats.activeWorkforce', 3)
+                ->where('dashboard.stats.performanceActions', 1)
+            );
+
+        $this->actingAs($admin)
+            ->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('AdminDashboard')
                 ->where('dashboard.stats.activeWorkforce', 3)
                 ->where('dashboard.stats.performanceActions', 1)
                 ->where('dashboard.performance.cycleName', 'Dashboard Current Cycle')
@@ -92,6 +102,69 @@ class AdminDashboardWorkflowTest extends TestCase
                 ->has('dashboard.recentActivities')
                 ->has('dashboard.workforceByDepartment')
             );
+    }
+
+
+
+    public function test_dashboard_cache_is_role_separated_and_generation_aware(): void
+    {
+        $admin = $this->person(
+            'cache-admin', UserRole::Admin,
+            'Administration', 'Administrator'
+        );
+
+        $hr = $this->person(
+            'cache-hr', UserRole::HR,
+            'Human Resources', 'HR Officer'
+        );
+
+        $originalEnvironment = app()->environment();
+
+        config(['cache.default' => 'array']);
+
+        try {
+            app()->instance('env', 'production');
+
+            $controller = app(\App\Http\Controllers\DashboardController::class);
+            $method = new \ReflectionMethod($controller, 'adminDashboardState');
+
+            $adminState = $method->invoke($controller, $admin, false);
+            $hrState = $method->invoke($controller, $hr, true);
+
+            $adminCount = $adminState['stats']['activeWorkforce'];
+            $hrCount = $hrState['stats']['activeWorkforce'];
+
+            $this->assertGreaterThan($hrCount, $adminCount);
+
+            $this->person(
+                'cache-new-employee', UserRole::User,
+                'Operations', 'Crane Operator'
+            );
+
+            $cachedAdmin = $method->invoke($controller, $admin, false);
+            $cachedHr = $method->invoke($controller, $hr, true);
+
+            $this->assertSame(
+                $adminCount, $cachedAdmin['stats']['activeWorkforce']
+            );
+            $this->assertSame(
+                $hrCount, $cachedHr['stats']['activeWorkforce']
+            );
+
+            \App\Support\ReadModelCache::bump('dashboard');
+
+            $freshAdmin = $method->invoke($controller, $admin, false);
+            $freshHr = $method->invoke($controller, $hr, true);
+
+            $this->assertSame(
+                $adminCount + 1, $freshAdmin['stats']['activeWorkforce']
+            );
+            $this->assertSame(
+                $hrCount + 1, $freshHr['stats']['activeWorkforce']
+            );
+        } finally {
+            app()->instance('env', $originalEnvironment);
+        }
     }
 
     private function person(string $key, UserRole $role, string $department, string $position): User

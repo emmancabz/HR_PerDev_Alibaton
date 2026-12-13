@@ -37,6 +37,7 @@ const state: LearningState = {
     actor: { id: 4, name: "Celso Ramirez", role: "hr" },
     courses: [],
     catalog: [],
+    recommendations: [],
     assignments: [],
     completions: [],
     requests: [],
@@ -123,7 +124,12 @@ describe("final HR Course Builder", () => {
         renderBuilder();
         expect(screen.getByRole("button", { name: "Target Department dropdown" })).toBeVisible();
         expect(screen.getByRole("button", { name: /Continue/ })).toBeDisabled();
-        expect(screen.getByText(/Select a target department or choose Company-wide/i)).toBeVisible();
+        const messages = screen.getAllByText(
+            /Select a target department or choose Company-wide/i
+        );
+
+        expect(messages.length).toBeGreaterThan(0);
+        messages.forEach(message => expect(message).toBeVisible());
     });
 
     it("automatically derives learner types when HR chooses a department", async () => {
@@ -175,6 +181,17 @@ describe("final HR Course Builder", () => {
         expect(screen.queryByRole("button", { name: "Assessment Pre-Test type dropdown" })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Assessment Post-Test type dropdown" })).not.toBeInTheDocument();
         expect(screen.getByRole("button", { name: /Add Knowledge Check/i })).toBeVisible();
+    });
+
+    it("shows where the governed course will enter the learner LMS before submission", () => {
+        const draft = validCourse();
+        draft.workingStage = 5;
+        draft.audience.catalogVisibility = "Eligible users may self-enroll";
+        renderBuilder(draft);
+        expect(screen.getByText("Learner LMS delivery")).toBeVisible();
+        expect(screen.getByText("Eligible learners can self-enroll")).toBeVisible();
+        expect(screen.getByText(/Appears after HR\/Admin creates an explicit learner assignment/i)).toBeVisible();
+        expect(screen.getByText(/Appears only when a learner-specific development recommendation is linked/i)).toBeVisible();
     });
 
     it("does not expose manual reviewer or publisher selection to HR", () => {

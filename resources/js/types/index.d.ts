@@ -1,6 +1,6 @@
 import { Config } from 'ziggy-js';
 
-export type UserRole = 'admin' | 'hr' | 'user';
+export type UserRole = 'super_admin' | 'admin' | 'hr' | 'user';
 export type UserPersona = 'trainee' | 'employee' | 'supervisor' | 'manager';
 
 export interface User {

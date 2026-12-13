@@ -203,6 +203,8 @@ describe("My Training workflow", () => {
 
         const user = userEvent.setup();
 
+        client.state.mockResolvedValue(trainerEvaluationState);
+
         render(<LearnerTraining initialTrainingState={trainerEvaluationState} />);
 
         await user.click(screen.getByRole("button", { name: "Evaluate" }));

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminTraining from "../../Pages/AdminTraining";
 
 const client = vi.hoisted(() => ({
+    peekState: vi.fn(() => null),
     state: vi.fn(), scheduleRequirements: vi.fn(), updateSession: vi.fn(), transitionSession: vi.fn(),
     syncWorkforce: vi.fn(), finalizeAttendance: vi.fn(), finalizeReadyParticipants: vi.fn(),
 }));
@@ -13,7 +14,18 @@ vi.mock("@/Layouts/AuthenticatedLayout", () => ({
     default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     HeaderFilters: () => null,
 }));
-vi.mock("@inertiajs/react", () => ({ Head: () => null }));
+const pageActor = vi.hoisted(() => ({
+    id: 1,
+    role: "admin",
+    name: "Test Admin",
+}));
+
+vi.mock("@inertiajs/react", () => ({
+    Head: () => null,
+    usePage: () => ({
+        props: { auth: { user: pageActor } },
+    }),
+}));
 
 const state: any = {
     actor: { id: 1, role: "admin", canManage: true, canFinalize: true, canFacilitate: false },
@@ -36,6 +48,9 @@ const state: any = {
 
 describe("Admin Training Management", () => {
     beforeEach(() => {
+        pageActor.id = 1;
+        pageActor.role = "admin";
+        pageActor.name = "Test Admin";
         vi.clearAllMocks();
         window.location.hash = "#Overview";
         client.state.mockResolvedValue(state);

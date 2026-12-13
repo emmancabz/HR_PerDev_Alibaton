@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminRecognition from '../../Pages/AdminRecognition';
 
 const client = vi.hoisted(() => ({
+    peekState: vi.fn(() => null),
     state: vi.fn(), create: vi.fn(), update: vi.fn(), submit: vi.fn(), decide: vi.fn(), revoke: vi.fn(), createCategory: vi.fn(), updateCategory: vi.fn(),
 }));
 
@@ -13,7 +14,18 @@ vi.mock('@/Layouts/AuthenticatedLayout', () => ({
     HeaderFilters: () => null,
     HeaderActions: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock('@inertiajs/react', () => ({ Head: () => null }));
+const pageActor = vi.hoisted(() => ({
+    id: 1,
+    role: "admin",
+    name: "Test Admin",
+}));
+
+vi.mock("@inertiajs/react", () => ({
+    Head: () => null,
+    usePage: () => ({
+        props: { auth: { user: pageActor } },
+    }),
+}));
 
 const category = { id: 'cat-1', code: 'SAFETY_COMPLIANCE', name: 'Safety & Compliance', description: 'Safety contribution', color: 'rose', icon: 'shield', isActive: true, displayOrder: 1 };
 const state: any = {
@@ -34,6 +46,9 @@ const state: any = {
 
 describe('Admin Social Recognition', () => {
     beforeEach(() => {
+        pageActor.id = 1;
+        pageActor.role = "admin";
+        pageActor.name = "Test Admin";
         vi.clearAllMocks();
         window.location.hash = '#Overview';
         client.state.mockResolvedValue(state);

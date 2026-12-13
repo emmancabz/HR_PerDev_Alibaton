@@ -23,6 +23,7 @@ class UserManagementStateController extends Controller
     public function updateAccess(Request $request, User $user): JsonResponse
     {
         $actor = $request->user();
+        abort_if($user->role === UserRole::SuperAdmin, 403);
         abort_unless(in_array($actor?->role, [UserRole::Admin, UserRole::HR], true), 403);
         abort_if($actor->role === UserRole::HR && $user->role === UserRole::Admin, 403);
 
@@ -84,6 +85,7 @@ class UserManagementStateController extends Controller
     public function sendAccessLink(Request $request, User $user): JsonResponse
     {
         $actor = $request->user();
+        abort_if($user->role === UserRole::SuperAdmin, 403);
         abort_unless(in_array($actor?->role, [UserRole::Admin, UserRole::HR], true), 403);
         abort_if($actor->role === UserRole::HR && $user->role === UserRole::Admin, 403);
 
@@ -110,11 +112,12 @@ class UserManagementStateController extends Controller
     public function updateRole(Request $request, User $user): JsonResponse
     {
         $actor = $request->user();
+        abort_if($user->role === UserRole::SuperAdmin, 403);
         abort_unless(in_array($actor?->role, [UserRole::Admin, UserRole::HR], true), 403);
         abort_if($actor->role === UserRole::HR && $user->role === UserRole::Admin, 403);
 
         $validated = $request->validate([
-            'role' => ['required', Rule::in(array_map(fn (UserRole $role) => $role->value, UserRole::cases()))],
+            'role' => ['required', Rule::in([UserRole::User->value, UserRole::HR->value, UserRole::Admin->value])],
             'reason' => ['required', 'string', 'min:8', 'max:1000'],
         ]);
         $next = UserRole::from($validated['role']);

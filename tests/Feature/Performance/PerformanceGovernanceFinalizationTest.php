@@ -134,6 +134,63 @@ class PerformanceGovernanceFinalizationTest extends TestCase
         ]);
     }
 
+
+    public function test_pip_owner_resolution_excludes_inactive_personnel_and_preserves_authority(): void
+    {
+        $service = app(\App\Services\Performance\PerformanceService::class);
+        $contextMethod = new \ReflectionMethod($service, 'buildReviewReadContext');
+        $ownerMethod = new \ReflectionMethod($service, 'pipOwnerContextForReview');
+
+        $review = (object) [
+            'id' => $this->reviewId,
+            'subject_user_id' => $this->employee->id,
+            'evaluator_user_id' => $this->manager->id,
+            'cycle_database_id' => $this->cycleId,
+            'assignment_basis' => 'Reporting Relationship',
+        ];
+
+        $assertOwner = function ($expectedId, $expectedAuthority) use (
+            $service, $contextMethod, $ownerMethod, $review
+        ): void {
+            $context = $contextMethod->invoke($service, collect([$review]));
+
+            $batched = $ownerMethod->invoke($service, $review, $context);
+            $individual = $ownerMethod->invoke($service, $review);
+
+            $this->assertSame($individual, $batched);
+            $this->assertSame($expectedId, $batched['id']);
+            $this->assertSame($expectedAuthority, $batched['authorityType']);
+        };
+
+        $assertOwner('gov-manager', 'Evaluator');
+
+        DB::table('users')->where('id', $this->manager->id)->update([
+            'employment_status' => 'Inactive',
+        ]);
+
+        DB::table('performance_reporting_relationships')
+            ->where('direct_report_id', $this->employee->id)
+            ->update(['supervisor_id' => $this->otherManager->id]);
+
+        $assertOwner('gov-manager-2', 'Evaluator');
+
+        DB::table('users')->where('id', $this->otherManager->id)->update([
+            'employment_status' => 'Inactive',
+        ]);
+
+        $assertOwner(null, null);
+
+        $hr = $this->person('gov-pip-hr', UserRole::HR, false, 'Employee');
+
+        $review->assignment_basis = '360 Leadership Review';
+
+        $assertOwner($hr->personnel_key, 'Governance Sponsor');
+
+        $review->evaluator_user_id = null;
+
+        $assertOwner($hr->personnel_key, 'Governance Sponsor');
+    }
+
     public function test_routine_reassignment_endpoints_are_not_exposed_and_generic_review_sync_rejects_evaluator_changes(): void
     {
         $this->actingAs($this->admin)
@@ -184,6 +241,16 @@ class PerformanceGovernanceFinalizationTest extends TestCase
             'updated_at' => now(),
         ]);
 
+        $this->actingAs($this->admin)
+            ->putJson('/performance/api/configuration', [
+            'cycles' => [],
+            'reviewTemplates' => [],
+            'goalTemplates' => [],
+            'goals' => [],
+            'assignments' => [],
+        ])
+            ->assertOk();
+
         $this->actingAs($this->admin)->getJson('/performance/api/state')->assertOk();
 
         $this->assertDatabaseHas('performance_review_assignments', [
@@ -197,6 +264,16 @@ class PerformanceGovernanceFinalizationTest extends TestCase
 
     public function test_top_of_scope_manager_is_routed_to_360_instead_of_an_unrelated_manager(): void
     {
+        $this->actingAs($this->admin)
+            ->putJson('/performance/api/configuration', [
+            'cycles' => [],
+            'reviewTemplates' => [],
+            'goalTemplates' => [],
+            'goals' => [],
+            'assignments' => [],
+        ])
+            ->assertOk();
+
         $this->actingAs($this->admin)->getJson('/performance/api/state')->assertOk();
 
         $this->assertDatabaseHas('performance_review_assignments', [

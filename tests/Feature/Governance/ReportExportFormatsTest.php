@@ -30,7 +30,21 @@ class ReportExportFormatsTest extends TestCase
             ]));
 
             $response->assertOk();
-            $this->assertStringContainsString('attachment;', (string) $response->headers->get('content-disposition'));
+            $disposition = $format === 'print'
+                ? 'inline;'
+                : 'attachment;';
+
+            $this->assertStringContainsString(
+                $disposition,
+                (string) $response->headers->get('content-disposition')
+            );
+
+            if ($format === 'print') {
+                $this->assertStringContainsString(
+                    'text/html',
+                    (string) $response->headers->get('content-type')
+                );
+            }
         }
     }
 }

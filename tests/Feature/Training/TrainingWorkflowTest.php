@@ -270,6 +270,97 @@ class TrainingWorkflowTest extends TestCase
         $this->assertDatabaseCount('training_attendance_records', 1);
     }
 
+    public function test_full_session_rejects_new_participants_without_duplicate_enrollments(): void
+    {
+        [$program, $session] = $this->scheduledEnrollment();
+
+        $session->update(['capacity' => 1]);
+
+        $this->training->enroll(
+            $this->hr,
+            $program,
+            [$this->participant->id, $this->participant->id],
+            [$session->id],
+            'HR Assignment'
+        );
+
+        $other = $this->person(
+            'capacity-test-participant',
+            UserRole::User,
+            'Operations Trainee',
+            'Operations',
+            'Trainee'
+        );
+
+        try {
+            $this->training->enroll(
+                $this->hr,
+                $program,
+                [$other->id],
+                [$session->id],
+                'HR Assignment'
+            );
+
+            $this->fail('A full session accepted another participant.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey(
+                'participantIds',
+                $exception->errors()
+            );
+        }
+
+        $this->assertDatabaseCount('training_enrollments', 1);
+        $this->assertDatabaseCount('training_session_participants', 1);
+        $this->assertDatabaseCount('training_attendance_records', 1);
+    }
+
+    public function test_session_capacity_rejects_additional_enrollment_without_partial_records(): void
+    {
+        [$program, $session, $enrollment] = $this->scheduledEnrollment();
+
+        $session->update(['capacity' => 1]);
+
+        $other = $this->person(
+            'capacity-test-trainee',
+            UserRole::User,
+            'Operations Trainee',
+            'Operations',
+            'Trainee'
+        );
+
+        try {
+            $this->training->enroll(
+                $this->hr,
+                $program,
+                [$other->id],
+                [$session->id],
+                'HR Assignment'
+            );
+
+            $this->fail('Session capacity was exceeded.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey(
+                'participantIds',
+                $exception->errors()
+            );
+        }
+
+        $this->assertDatabaseCount('training_enrollments', 1);
+        $this->assertDatabaseCount('training_session_participants', 1);
+        $this->assertDatabaseCount('training_attendance_records', 1);
+
+        $ids = $this->training->enroll(
+            $this->hr,
+            $program,
+            [$this->participant->id],
+            [$session->id],
+            'HR Assignment'
+        );
+
+        $this->assertSame([$enrollment->id], $ids);
+        $this->assertDatabaseCount('training_enrollments', 1);
+    }
+
     public function test_facilitator_state_exposes_only_assigned_session_drafts(): void
     {
         [$program] = $this->scheduledEnrollment();

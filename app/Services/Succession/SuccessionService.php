@@ -191,9 +191,21 @@ class SuccessionService
         if ($assessment->status !== 'Finalized') throw ValidationException::withMessages(['assessment' => 'Only a Finalized readiness assessment may be reopened.']);
         if (trim($reason) === '') throw ValidationException::withMessages(['reason' => 'A reopen reason is required.']);
         $candidate = $assessment->candidateRecord;
+
+        $latestVersion = (int) $candidate->assessments()->max('version');
+
+        if ((int) $assessment->version !== $latestVersion) {
+            throw ValidationException::withMessages([
+                'assessment' => 'The latest finalized readiness assessment must be reopened.',
+            ]);
+        }
         if ($candidate->assessments()->where('status', 'Draft')->exists()) throw ValidationException::withMessages(['assessment' => 'A Draft reassessment already exists.']);
         $copy = $assessment->replicate(['finalized_by', 'finalized_at']);
         $copy->id = (string) Str::uuid(); $copy->supersedes_id = $assessment->id; $copy->version = $assessment->version + 1;
+        $copy->fill(
+            $this->evidenceSnapshots($candidate->candidate)
+        );
+
         $copy->status = 'Draft'; $copy->created_by = $actor->id; $copy->updated_by = $actor->id; $copy->save();
         $this->audit->record($actor, 'ReadinessAssessmentReopened', 'ReadinessAssessment', $copy->id, ['supersedesId' => $assessment->id, 'reason' => $reason]);
         return $copy;
@@ -238,12 +250,20 @@ class SuccessionService
         if ($plan->status === 'Completed' || $plan->status === 'Cancelled') throw ValidationException::withMessages(['plan' => 'Closed development plans cannot be changed.']);
         if ($action && $action->development_plan_id !== $plan->id) throw new AuthorizationException('The development action does not belong to this plan.');
         if (($data['sourceModule'] ?? null) && ! ($data['sourceRecordId'] ?? null)) throw ValidationException::withMessages(['sourceRecordId' => 'A source record is required when an action is linked to Learning or Training.']);
+        if (empty($data['sourceModule']) && !empty($data['sourceRecordId'])) {
+            throw ValidationException::withMessages([
+                'sourceModule' => 'Select the source module for this linked record.',
+            ]);
+        }
+
         $action ??= new DevelopmentAction(['development_plan_id' => $plan->id, 'created_by' => $actor->id]);
         $action->fill([
             'action_type' => $data['actionType'], 'title' => trim($data['title']), 'description' => trim((string) ($data['description'] ?? '')) ?: null,
             'source_module' => $data['sourceModule'] ?? null, 'source_record_id' => $data['sourceRecordId'] ?? null,
             'status' => $data['status'] ?? 'Planned', 'due_on' => $data['dueOn'] ?? null,
-            'completed_at' => ($data['status'] ?? null) === 'Completed' ? now() : null,
+            'completed_at' => ($data['status'] ?? null) === 'Completed'
+                ? ($action->completed_at ?? now())
+                : null,
             'evidence_snapshot' => $data['evidenceSnapshot'] ?? [], 'updated_by' => $actor->id,
         ])->save();
         $this->audit->record($actor, $action->wasRecentlyCreated ? 'DevelopmentActionCreated' : 'DevelopmentActionUpdated', 'DevelopmentAction', $action->id, ['sourceModule' => $action->source_module]);

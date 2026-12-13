@@ -24,7 +24,7 @@ class MfaAuthenticationTest extends TestCase
 
     private const SECURITY_EMAIL = 'security@example.test';
 
-    public function test_standard_user_still_logs_in_normally(): void
+    public function test_standard_user_requires_mfa_enrollment(): void
     {
         $user = User::factory()->create([
             'role' => UserRole::User->value,
@@ -35,8 +35,93 @@ class MfaAuthenticationTest extends TestCase
             'password' => 'password',
         ]);
 
-        $response->assertRedirect(route('user.dashboard'));
+        $response->assertRedirect(route('mfa.setup'));
+        $response->assertSessionHas('mfa.pending_user_id', $user->id);
+        $this->assertGuest();
+    }
+
+
+    public function test_user_can_enroll_authenticator_and_complete_login(): void
+    {
+        $user = User::factory()->create([
+            'role' => UserRole::User->value,
+            'totp_secret' => null,
+            'mfa_notification_email' => null,
+        ]);
+
+        $this->post('/login', [
+            'email' => $user->email,
+            'password' => 'password',
+        ])->assertRedirect(route('mfa.setup'));
+
+        $this->assertGuest();
+
+        $this->from(route('mfa.setup'))
+            ->post(route('mfa.setup.totp.begin'))
+            ->assertSessionHas('mfa.setup_totp_secret');
+
+        $secret = session('mfa.setup_totp_secret');
+
+        $this->from(route('mfa.setup'))
+            ->post(route('mfa.setup.totp.confirm'), [
+                'code' => app(TotpService::class)->codeAt(
+                    $secret,
+                    time(),
+                ),
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('mfa.setup_recovery_codes');
+
+        $this->assertTrue($user->fresh()->hasTotp());
+
+        $this->get(route('mfa.setup'))
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) =>
+                $page->component('Auth/MfaSetup')
+                    ->has('recoveryCodes', (int) config('mfa.recovery_code_count'))
+            );
+
+        $this->assertGuest();
+
+        $this->post(route('mfa.setup.continue'))
+            ->assertRedirect(route('mfa.challenge'))
+            ->assertSessionMissing('mfa.setup_recovery_codes');
+
+        $this->post(route('mfa.challenge.verify'), [
+            'method' => 'totp',
+            'code' => app(TotpService::class)->codeAt(
+                $secret,
+                time(),
+            ),
+        ])->assertRedirect(route('user.dashboard'));
+
         $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_existing_admin_authenticator_is_preserved_during_guest_setup(): void
+    {
+        $secret = app(TotpService::class)->generateSecret();
+
+        $admin = User::factory()->create([
+            'role' => UserRole::Admin->value,
+            'totp_secret' => $secret,
+            'mfa_enabled_at' => now(),
+        ]);
+
+        $this->post('/login', [
+            'email' => $admin->email,
+            'password' => 'password',
+        ])->assertRedirect(route('mfa.challenge'));
+
+        $this->post(route('mfa.setup.totp.begin'))
+            ->assertRedirect(route('mfa.setup'))
+            ->assertSessionMissing('mfa.setup_totp_secret');
+
+        $this->assertTrue(
+            hash_equals($secret, $admin->fresh()->totp_secret)
+        );
+
+        $this->assertGuest();
     }
 
     public function test_privileged_hr_without_a_factor_is_not_authenticated_before_mfa_setup(): void

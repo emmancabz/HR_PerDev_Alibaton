@@ -41,13 +41,30 @@ class UserManagementDirectoryTest extends TestCase
             ->where('employment_status', '!=', 'Incoming')
             ->count();
 
-        $this->actingAs($admin)
+        $initial = $this->actingAs($admin)
             ->get(route('admin.users.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('UserManagement')
-                ->has('initialUserDirectoryState.users', $expected)
-                ->where('userDirectorySource.incomingSourceConnected', false)
+            );
+
+        $version = $initial->viewData('page')['version'] ?? '';
+
+        $this->actingAs($admin)
+            ->get(route('admin.users.index'), [
+                'X-Inertia' => 'true',
+                'X-Inertia-Version' => $version,
+                'X-Inertia-Partial-Component' => 'UserManagement',
+                'X-Inertia-Partial-Data' => 'directoryPayload',
+            ])
+            ->assertOk()
+            ->assertJsonCount(
+                $expected,
+                'props.directoryPayload.initialUserDirectoryState.users'
+            )
+            ->assertJsonPath(
+                'props.directoryPayload.userDirectorySource.incomingSourceConnected',
+                false
             );
     }
 

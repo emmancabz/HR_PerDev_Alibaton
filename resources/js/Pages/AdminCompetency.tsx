@@ -207,7 +207,7 @@ export default function AdminCompetency() {
     const props = page.props as unknown as { canonicalPersonnel: PersonnelIdentity[]; competency?: CompetencyPayload };
     const authUser = page.props.auth.user;
     useState(() => { replaceSharedPersonnel(props.canonicalPersonnel ?? []); return true; });
-    const { state, setState, storageError, saving } = useCompetencyServerStore(props.competency, Number(authUser.id));
+    const { state, setState, storageError, saving, failedSaves, discardFailedSaves } = useCompetencyServerStore(props.competency, Number(authUser.id));
     const actor = SHARED_PERSONNEL.find(
         (person) =>
             person.id === authUser.personnel_key ||
@@ -2508,6 +2508,38 @@ export default function AdminCompetency() {
             {pageAction && <HeaderActions>{pageAction}</HeaderActions>}
             <div className="app-page app-page-enter flex flex-col gap-4 overflow-x-clip">
                 {saving && <div role="status" className="text-xs text-slate-500">Saving Competency changes…</div>}
+                {!!failedSaves?.length && (
+                    <details className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                        <summary className="cursor-pointer font-semibold">
+                            Review unsaved Competency changes ({failedSaves.reduce((total, batch) => total + batch.changes.length, 0)})
+                        </summary>
+                        <p className="mt-2">
+                            These changes were not confirmed by the server.
+                            Compare them with the current records before re-entering edits.
+                            They will not be automatically resubmitted.
+                            Keep a copy before leaving this workspace.
+                        </p>
+                        <textarea
+                            aria-label="Preserved unsaved Competency changes"
+                            readOnly
+                            rows={8}
+                            value={JSON.stringify(failedSaves, null, 2)}
+                            className="mt-3 w-full rounded-lg border border-amber-200 bg-white p-3 font-mono text-xs"
+                        />
+                        <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => {
+                                if (window.confirm('Discard the preserved unsaved edits?')) {
+                                    discardFailedSaves();
+                                }
+                            }}
+                            className="mt-2 rounded-lg border border-amber-300 px-3 py-2 font-semibold disabled:opacity-50"
+                        >
+                            Discard preserved edits
+                        </button>
+                    </details>
+                )}
                 {(storageError || (!saving && notice)) && (
                     <div
                         role={storageError ? "alert" : "status"}

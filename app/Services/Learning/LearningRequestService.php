@@ -96,8 +96,32 @@ class LearningRequestService
             $next = $transitions[$request->status][$action] ?? null;
             if (! $next) throw ValidationException::withMessages(['action' => 'That action is not valid from the request\'s current status.']);
 
-            $courseId = $payload['courseId'] ?? $request->linked_course_id;
-            $versionId = $payload['courseVersionId'] ?? $request->linked_course_version_id;
+            $linkAction = in_array(
+                $action,
+                ['Link Course', 'Link Draft', 'Ready'],
+                true
+            );
+
+            $courseId = $request->linked_course_id;
+            $versionId = $request->linked_course_version_id;
+
+            if ($linkAction) {
+                $courseId = $payload['courseId'] ?? $courseId;
+                $versionId = $payload['courseVersionId'] ?? $versionId;
+            }
+
+            if (in_array($action, ['Assigned', 'Resolve', 'Manual Resolve'], true)) {
+                foreach ([
+                    'courseId' => $courseId,
+                    'courseVersionId' => $versionId,
+                ] as $field => $expected) {
+                    if (isset($payload[$field]) && $payload[$field] !== $expected) {
+                        throw ValidationException::withMessages([
+                            $field => 'The original linked course and version must be preserved.',
+                        ]);
+                    }
+                }
+            }
             if (in_array($action, ['Link Course', 'Link Draft', 'Ready'], true)) {
                 if (! $courseId || ! $versionId) throw ValidationException::withMessages(['courseVersionId' => 'Choose a course and exact version.']);
                 $course = DB::table('learning_courses')->where('id', $courseId)->lockForUpdate()->first();
@@ -106,17 +130,66 @@ class LearningRequestService
                 if ($action === 'Link Draft' && ($version->version_number !== null || ! in_array($version->status, ['Draft', 'Changes Requested'], true))) throw ValidationException::withMessages(['courseVersionId' => 'Link Draft requires a working Draft version.']);
                 if (in_array($action, ['Link Course', 'Ready'], true) && ($version->status !== 'Published' || $version->version_number === null)) throw ValidationException::withMessages(['courseVersionId' => 'A current Published version is required before assignment.']);
             }
-            $assignmentId = $payload['assignmentId'] ?? $request->assignment_id;
+            $assignmentId = $request->assignment_id;
+
+            if ($action === 'Assigned') {
+                $assignmentId = $payload['assignmentId'] ?? $assignmentId;
+            } elseif (
+                in_array($action, ['Resolve', 'Manual Resolve'], true)
+                && isset($payload['assignmentId'])
+                && $payload['assignmentId'] !== $assignmentId
+            ) {
+                throw ValidationException::withMessages([
+                    'assignmentId' => 'The original learner assignment must be preserved.',
+                ]);
+            }
             if ($action === 'Assigned') {
                 if (! $assignmentId) throw ValidationException::withMessages(['assignmentId' => 'Choose the explicit learner assignment created for this request.']);
-                $personId = DB::table('users')->where('personnel_key', $request->personnel_key)->value('id');
-                $assignment = DB::table('learning_assignments')->where('id', $assignmentId)->where('learner_id', $personId)->where('course_id', $courseId)->first();
-                if (! $assignment) throw ValidationException::withMessages(['assignmentId' => 'The assignment must belong to the recommended person and linked course.']);
-                $versionId = $assignment->course_version_id;
+                $personId = DB::table('users')
+                    ->where('personnel_key', $request->personnel_key)
+                    ->value('id');
+
+                $assignment = DB::table('learning_assignments')
+                    ->where('id', $assignmentId)
+                    ->where('learner_id', $personId)
+                    ->where('course_id', $courseId)
+                    ->where('course_version_id', $versionId)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$assignment || !$personId) {
+                    throw ValidationException::withMessages([
+                        'assignmentId' => 'The assignment must match the recommended learner, linked course and exact version.',
+                    ]);
+                }
             }
             if ($action === 'Resolve') {
                 if (! $assignmentId) throw ValidationException::withMessages(['assignmentId' => 'A request cannot resolve without its explicit learner assignment.']);
-                $completion = DB::table('learning_completions')->where('assignment_id', $assignmentId)->lockForUpdate()->first();
+                $personId = DB::table('users')
+                    ->where('personnel_key', $request->personnel_key)
+                    ->value('id');
+
+                $assignment = DB::table('learning_assignments')
+                    ->where('id', $assignmentId)
+                    ->where('learner_id', $personId)
+                    ->where('course_id', $courseId)
+                    ->where('course_version_id', $versionId)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$personId || !$assignment || $assignment->status !== 'Completed') {
+                    throw ValidationException::withMessages([
+                        'outcome' => 'The original matching learner assignment must be completed.',
+                    ]);
+                }
+
+                $completion = DB::table('learning_completions')
+                    ->where('assignment_id', $assignmentId)
+                    ->where('learner_id', $personId)
+                    ->where('course_id', $courseId)
+                    ->where('course_version_id', $versionId)
+                    ->lockForUpdate()
+                    ->first();
                 if (! $completion) throw ValidationException::withMessages(['outcome' => 'Assignment creation is not a resolution outcome. Complete the assigned course or use the authorized manual-resolution policy with a reason.']);
                 if ($completion->course_version_id !== $versionId) throw ValidationException::withMessages(['outcome' => 'The completion must reference the exact linked course version.']);
             }
