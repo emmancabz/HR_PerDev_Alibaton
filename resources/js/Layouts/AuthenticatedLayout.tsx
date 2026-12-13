@@ -767,13 +767,24 @@ const competencyChildren: NavChild[] = [
 const superAdminNavItems: NavItem[] = [
     { label: 'Dashboard', icon: LayoutGrid, routeName: 'super-admin.dashboard' },
     { label: 'User Management', icon: Users, routeName: 'super-admin.users.index' },
-    { label: 'Roles & Permissions', icon: ShieldCheck, routeName: 'super-admin.roles.index' },
+    { label: 'Roles & Permissions', icon: ClipboardCheck, routeName: 'super-admin.roles.index' },
     { label: 'Security Center', icon: ShieldCheck, routeName: 'super-admin.security.index' },
-    { label: 'Audit Logs', icon: ShieldCheck, routeName: 'super-admin.audit.index' },
-    { label: 'System Health', icon: ShieldCheck, routeName: 'super-admin.health.index' },
-    { label: 'System Settings', icon: ShieldCheck, routeName: 'super-admin.settings.index' },
-    { label: 'P&D Module Overview', icon: ShieldCheck, routeName: 'super-admin.modules.index' },
+    { label: 'Audit Logs', icon: FileText, routeName: 'super-admin.audit.index' },
+    { label: 'System Health', icon: TrendingUp, routeName: 'super-admin.health.index' },
+    { label: 'System Settings', icon: Settings, routeName: 'super-admin.settings.index' },
+    { label: 'P&D Module Overview', icon: Network, routeName: 'super-admin.modules.index' },
 ];
+
+// Related governance workspaces retain the existing route authorization.
+const superAdminRelatedRoutes: Record<string, string[]> = {
+    'super-admin.users.index': ['super-admin.roles.index', 'super-admin.audit.index'],
+    'super-admin.roles.index': ['super-admin.users.index', 'super-admin.audit.index'],
+    'super-admin.security.index': ['super-admin.audit.index', 'super-admin.users.index'],
+    'super-admin.audit.index': ['super-admin.security.index', 'super-admin.users.index'],
+    'super-admin.health.index': ['super-admin.modules.index', 'super-admin.settings.index'],
+    'super-admin.settings.index': ['super-admin.health.index', 'super-admin.roles.index'],
+    'super-admin.modules.index': ['super-admin.health.index', 'super-admin.roles.index'],
+};
 
 const adminNavItems: NavItem[] = [
     { label: 'Dashboard', icon: LayoutGrid, routeName: 'admin.dashboard' },
@@ -1942,6 +1953,12 @@ export default function Authenticated({
         ];
         return crumbs.length >= 3 ? crumbs : [];
     }, [activeModule, breadcrumbDetails, currentHash, page.url]);
+
+    const relatedGovernanceItems = user.role === 'super_admin' && activeModule
+        ? (superAdminRelatedRoutes[activeModule.routeName] ?? [])
+            .map((routeName) => superAdminNavItems.find((item) => item.routeName === routeName))
+            .filter((item): item is NavItem => item !== undefined)
+        : [];
 
     const currentRoleLabel = roleLabel(user.role, user.persona);
     const isDashboardRoute = Boolean(route().current('super-admin.dashboard') || route().current('admin.dashboard') || route().current('hr.dashboard') || route().current('user.dashboard'));
@@ -3405,6 +3422,25 @@ export default function Authenticated({
                                     : 'ml-0',
                             ].join(' ')}
                         >
+                            {relatedGovernanceItems.length > 0 && (
+                                <nav aria-label="Related governance workspaces" className="app-page mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3">
+                                    <span className="mr-1 text-xs font-semibold text-slate-500">Related workspaces</span>
+                                    {relatedGovernanceItems.map((item) => {
+                                        const RelatedIcon = item.icon;
+                                        return (
+                                            <Link
+                                                key={item.routeName}
+                                                href={resolveNavHref(item.routeName)}
+                                                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-amber-400 hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-amber-500"
+                                            >
+                                                <RelatedIcon aria-hidden="true" className="h-4 w-4 text-amber-600" />
+                                                {item.label}
+                                                <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+                                            </Link>
+                                        );
+                                    })}
+                                </nav>
+                            )}
                             {children}
                         </div>
                     </main>

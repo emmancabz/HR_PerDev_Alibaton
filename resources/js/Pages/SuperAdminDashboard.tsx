@@ -1,8 +1,8 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link } from '@inertiajs/react';
 import axios from 'axios';
-import { LayoutDashboard, ShieldCheck } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowRight, ClipboardCheck, FileText, LayoutDashboard, Network, RefreshCw, Settings, ShieldCheck, TrendingUp, Users } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     Cell,
     Legend,
@@ -41,16 +41,27 @@ export default function SuperAdminDashboard({ userName }: Props) {
     const [data, setData] = useState<DashboardData | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const [moduleError, setModuleError] = useState('');
+    const [moduleLoading, setModuleLoading] = useState(true);
+    const requestGeneration = useRef(0);
     const [moduleData, setModuleData] = useState<
         { name: string; metrics: { label: string; count: number | null; available: boolean }[] }[]
     >([]);
 
-    useEffect(() => {
-        axios.get<{ data: DashboardData }>('/super-admin/api/dashboard')
-            .then((response) => setData(response.data.data))
-            .catch(() => setError('Unable to load dashboard statistics.'))
-            .finally(() => setLoading(false));
-        axios.get<{
+    const load = useCallback(() => {
+        const generation = ++requestGeneration.current;
+        const current = () => generation === requestGeneration.current;
+        setLoading(true);
+        setModuleLoading(true);
+        setError('');
+        setModuleError('');
+
+        void axios.get<{ data: DashboardData }>('/super-admin/api/dashboard')
+            .then((response) => { if (current()) setData(response.data.data); })
+            .catch(() => { if (current()) setError('Unable to refresh account statistics.'); })
+            .finally(() => { if (current()) setLoading(false); });
+
+        void axios.get<{
             data: {
                 modules: {
                     name: string;
@@ -58,9 +69,15 @@ export default function SuperAdminDashboard({ userName }: Props) {
                 }[];
             };
         }>('/super-admin/api/modules')
-            .then((response) => setModuleData(response.data.data.modules))
-            .catch(() => setError('Unable to load module statistics.'));
+            .then((response) => { if (current()) setModuleData(response.data.data.modules); })
+            .catch(() => { if (current()) setModuleError('Unable to refresh module statistics.'); })
+            .finally(() => { if (current()) setModuleLoading(false); });
     }, []);
+
+    useEffect(() => {
+        load();
+        return () => { requestGeneration.current += 1; };
+    }, [load]);
 
     const cards = data ? [
         ['Total Accounts', data.totalAccounts],
@@ -89,13 +106,13 @@ export default function SuperAdminDashboard({ userName }: Props) {
     }));
 
     const shortcuts = [
-        ['User Management', '/super-admin/users'],
-        ['Roles & Permissions', '/super-admin/roles'],
-        ['Security Center', '/super-admin/security'],
-        ['Audit Logs', '/super-admin/audit-logs'],
-        ['System Health', '/super-admin/system-health'],
-        ['System Settings', '/super-admin/system-settings'],
-        ['P&D Module Overview', '/super-admin/modules'],
+        ['User Management', '/super-admin/users', Users, 'Manage account records and access status.'],
+        ['Roles & Permissions', '/super-admin/roles', ClipboardCheck, 'Review protected roles and governance permissions.'],
+        ['Security Center', '/super-admin/security', ShieldCheck, 'Monitor authentication and security events.'],
+        ['Audit Logs', '/super-admin/audit-logs', FileText, 'Trace recorded account and security activity.'],
+        ['System Health', '/super-admin/system-health', TrendingUp, 'Check application and service connectivity.'],
+        ['System Settings', '/super-admin/system-settings', Settings, 'Review the current configuration.'],
+        ['P&D Module Overview', '/super-admin/modules', Network, 'Inspect record counts across six modules.'],
     ] as const;
 
     return (
@@ -118,24 +135,31 @@ export default function SuperAdminDashboard({ userName }: Props) {
 
             <div className="app-page app-page-enter space-y-5">
                 <section className="rounded-xl border border-slate-200 bg-white p-6">
-                    <div className="flex items-center gap-3">
-                        <ShieldCheck className="h-6 w-6 text-amber-500" />
-                        <div>
-                            <h2 className="text-lg font-bold text-slate-900">
-                                Super Admin Workspace
-                            </h2>
-                            <p className="text-sm text-slate-500">
-                                Welcome, {userName}.
-                            </p>
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="flex min-w-0 items-center gap-3">
+                            <div className="shrink-0 rounded-xl bg-amber-50 p-3">
+                                <ShieldCheck aria-hidden="true" className="h-6 w-6 text-amber-600" />
+                            </div>
+                            <div>
+                                <h2 className="text-lg font-bold text-slate-900">Super Admin Workspace</h2>
+                                <p className="text-sm text-slate-500">Welcome, {userName}.</p>
+                                <p className="mt-1 text-xs text-slate-500">Account governance and system oversight</p>
+                            </div>
                         </div>
+                        <button
+                            type="button"
+                            onClick={load}
+                            disabled={loading || moduleLoading}
+                            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-amber-400 hover:bg-amber-50 disabled:opacity-50"
+                        >
+                            <RefreshCw aria-hidden="true" className={`h-4 w-4 ${loading || moduleLoading ? 'animate-spin' : ''}`} />
+                            {loading || moduleLoading ? 'Refreshing...' : 'Refresh overview'}
+                        </button>
                     </div>
-                    <p className="mt-4 text-sm text-slate-600">
-                        Account governance and system oversight.
-                    </p>
                 </section>
 
-                {loading && <p className="text-sm text-slate-500">Loading statistics...</p>}
-                {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+                {loading && !data && <p role="status" className="text-sm text-slate-500">Loading account statistics...</p>}
+                {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error} {data ? 'Showing the last successful account response.' : ''}</p>}
 
                 {data && (
                     <>
@@ -237,9 +261,12 @@ export default function SuperAdminDashboard({ userName }: Props) {
                         </section>
 
                         <section className="rounded-xl border border-slate-200 bg-white p-6">
-                            <h3 className="font-bold text-slate-900">
-                                Accounts by Role
-                            </h3>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h3 className="font-bold text-slate-900">Accounts by Role</h3>
+                                <Link href="/super-admin/users" className="inline-flex items-center gap-1 text-sm font-semibold text-slate-700 hover:text-amber-700">
+                                    Account directory <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                                </Link>
+                            </div>
 
                             <div className="mt-4 grid gap-3 sm:grid-cols-4">
                                 {roles.map(([label, count]) => (
@@ -255,12 +282,16 @@ export default function SuperAdminDashboard({ userName }: Props) {
                     </>
                 )}
 
-                {data && (
-                    <section className="grid gap-4 xl:grid-cols-2">
+                <section className="grid gap-4 xl:grid-cols-2">
                         <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-6">
-                            <h3 className="font-bold text-slate-900">
-                                P&D Module Records
-                            </h3>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h3 className="font-bold text-slate-900">P&D Module Records</h3>
+                                <Link href="/super-admin/modules" className="inline-flex items-center gap-1 text-sm font-semibold text-slate-700 hover:text-amber-700">
+                                    Module overview <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                                </Link>
+                            </div>
+                            {moduleError && <p role="alert" className="mt-2 text-sm text-red-700">{moduleError} {moduleData.length > 0 ? 'Showing the last successful response.' : ''}</p>}
+                            {moduleLoading && <p role="status" className="mt-2 text-xs text-slate-500">Refreshing module statistics...</p>}
                             <p className="mt-1 text-xs text-slate-500">
                                 Combined record counts from three metrics per module.
                                 Counts do not measure module performance or health.
@@ -275,7 +306,7 @@ export default function SuperAdminDashboard({ userName }: Props) {
                                 </p>
                             )}
 
-                            <div className="mt-5 h-72 w-full">
+                            {moduleCounts.length > 0 ? <div className="mt-5 h-72 w-full">
                                 <ResponsiveContainer width="100%" height="100%">
                                     <BarChart data={moduleCounts} margin={{ top: 10, right: 10, left: 0, bottom: 30 }}>
                                         <CartesianGrid strokeDasharray="3 3" />
@@ -285,10 +316,10 @@ export default function SuperAdminDashboard({ userName }: Props) {
                                         <Bar dataKey="count" name="Records" fill="#f59e0b" radius={[5, 5, 0, 0]} />
                                     </BarChart>
                                 </ResponsiveContainer>
-                            </div>
+                            </div> : !moduleLoading && !moduleError && <p className="mt-5 text-sm text-slate-500">No module statistics returned.</p>}
                         </div>
 
-                        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-6">
+                        {data && <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-6">
                             <h3 className="font-bold text-slate-900">
                                 Account Registrations
                             </h3>
@@ -314,21 +345,25 @@ export default function SuperAdminDashboard({ userName }: Props) {
                                     </LineChart>
                                 </ResponsiveContainer>
                             </div>
-                        </div>
+                        </div>}
                     </section>
-                )}
 
                 <section className="rounded-xl border border-slate-200 bg-white p-6">
                     <h3 className="font-bold text-slate-900">Quick Access</h3>
 
                     <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                        {shortcuts.map(([label, href]) => (
+                        {shortcuts.map(([label, href, Icon, description]) => (
                             <Link
                                 key={href}
                                 href={href}
-                                className="rounded-lg border border-slate-200 px-4 py-3 text-sm font-medium text-slate-700 transition hover:border-amber-400 hover:bg-amber-50"
+                                className="group flex items-start gap-3 rounded-xl border border-slate-200 p-4 text-slate-700 transition hover:border-amber-400 hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-amber-500"
                             >
-                                {label}
+                                <div className="shrink-0 rounded-lg bg-amber-50 p-2"><Icon aria-hidden="true" className="h-5 w-5 text-amber-600" /></div>
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-semibold text-slate-900">{label}</p>
+                                    <p className="mt-1 text-xs leading-relaxed text-slate-500">{description}</p>
+                                </div>
+                                <ArrowRight aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-slate-400 group-hover:text-amber-700" />
                             </Link>
                         ))}
                     </div>

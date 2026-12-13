@@ -46,11 +46,11 @@ export default function SuperAdminSystemHealth() {
         <AuthenticatedLayout>
             <Head title="System Health" />
 
-            <div className="space-y-6">
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="app-page app-page-enter space-y-5">
+                <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-4">
                         <div>
-                            <h1 className="text-2xl font-bold text-slate-900">
+                            <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
                                 System Health
                             </h1>
                             <p className="mt-1 text-sm text-slate-500">
@@ -105,7 +105,7 @@ export default function SuperAdminSystemHealth() {
                             ))}
                         </section>
 
-                        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                        <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
                             <h2 className="text-lg font-bold text-slate-900">
                                 Application Information
                             </h2>

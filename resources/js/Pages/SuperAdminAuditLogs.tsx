@@ -108,9 +108,9 @@ export default function SuperAdminAuditLogs() {
         <AuthenticatedLayout>
             <Head title="Audit Logs" />
 
-            <div className="space-y-6">
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                    <h1 className="text-2xl font-bold text-slate-900">Audit Logs</h1>
+            <div className="app-page app-page-enter space-y-5">
+                <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+                    <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Audit Logs</h1>
                     <p className="mt-1 text-sm text-slate-500">
                         Read-only account and security activity history.
                     </p>
@@ -218,7 +218,7 @@ export default function SuperAdminAuditLogs() {
                     </p>
                 )}
 
-                <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
                     <div className="flex justify-between border-b px-6 py-4">
                         <h2 className="font-semibold text-slate-900">Activity History</h2>
                         <span className="text-sm text-slate-500">{total} records</span>

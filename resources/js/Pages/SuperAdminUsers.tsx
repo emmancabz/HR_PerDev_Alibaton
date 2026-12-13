@@ -419,7 +419,7 @@ export default function SuperAdminUsers() {
                                 }
                             }}
                         >
-                        <form onSubmit={createUser} className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="create-user-title">
+                        <form onSubmit={createUser} className="w-full max-w-xl max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl bg-white p-5 shadow-xl sm:p-6" role="dialog" aria-modal="true" aria-labelledby="create-user-title">
                             <div className="mb-4 flex items-center justify-between">
                                 <h3 id="create-user-title" className="text-lg font-bold text-slate-900">Create User</h3>
                                 <button
@@ -580,7 +580,7 @@ export default function SuperAdminUsers() {
                                 role="dialog"
                                 aria-modal="true"
                                 aria-labelledby="change-access-title"
-                                className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+                                className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl bg-white p-5 shadow-xl sm:p-6"
                             >
                                 <div className="mb-4 flex items-center justify-between">
                                     <h3 id="change-access-title" className="text-lg font-bold text-slate-900">
@@ -665,7 +665,7 @@ export default function SuperAdminUsers() {
                                 role="dialog"
                                 aria-modal="true"
                                 aria-labelledby="change-role-title"
-                                className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+                                className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl bg-white p-5 shadow-xl sm:p-6"
                             >
                                 <div className="mb-4 flex items-center justify-between">
                                     <h3 id="change-role-title" className="text-lg font-bold text-slate-900">
@@ -758,7 +758,7 @@ export default function SuperAdminUsers() {
                                 role="dialog"
                                 aria-modal="true"
                                 aria-labelledby="edit-user-title"
-                                className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl"
+                                className="w-full max-w-xl max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl bg-white p-5 shadow-xl sm:p-6"
                             >
                                 <div className="mb-4 flex items-center justify-between">
                                     <h3 id="edit-user-title" className="text-lg font-bold text-slate-900">
@@ -860,7 +860,7 @@ export default function SuperAdminUsers() {
                                 role="dialog"
                                 aria-modal="true"
                                 aria-labelledby="invite-title"
-                                className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+                                className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl bg-white p-5 shadow-xl sm:p-6"
                             >
                                 <h3 id="invite-title" className="text-lg font-bold text-slate-900">
                                     Send Setup Invitation

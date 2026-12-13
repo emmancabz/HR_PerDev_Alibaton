@@ -48,11 +48,11 @@ export default function SuperAdminModules() {
         <AuthenticatedLayout>
             <Head title="P&D Module Overview" />
 
-            <div className="space-y-6">
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="app-page app-page-enter space-y-5">
+                <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-4">
                         <div>
-                            <h1 className="text-2xl font-bold text-slate-900">
+                            <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">
                                 P&D Module Overview
                             </h1>
                             <p className="mt-1 text-sm text-slate-500">
@@ -89,13 +89,13 @@ export default function SuperAdminModules() {
                             {data.modules.map((module) => (
                                 <div
                                     key={module.name}
-                                    className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+                                    className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6"
                                 >
                                     <h2 className="text-lg font-bold text-slate-900">
                                         {module.name}
                                     </h2>
 
-                                    <div className="mt-4 grid grid-cols-3 gap-3">
+                                    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                                         {module.metrics.map((metric) => (
                                             <div
                                                 key={metric.label}
@@ -104,9 +104,9 @@ export default function SuperAdminModules() {
                                                 <p className="text-xs text-slate-500">
                                                     {metric.label}
                                                 </p>
-                                                <p className="mt-2 text-2xl font-bold text-slate-900">
-                                                    {metric.available
-                                                        ? metric.count?.toLocaleString()
+                                                <p className="mt-2 text-xl font-bold text-slate-900 sm:text-2xl">
+                                                    {metric.available && metric.count !== null
+                                                        ? metric.count.toLocaleString()
                                                         : 'N/A'}
                                                 </p>
                                             </div>
