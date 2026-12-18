@@ -18,7 +18,7 @@ class SuccessionSeeder extends Seeder
         }
 
         $operator = User::query()
-            ->whereIn('role', [UserRole::Admin->value, UserRole::HR->value])
+            ->where('role', UserRole::Admin->value)
             ->orderBy('id')
             ->firstOrFail();
         $service = app(SuccessionService::class);
