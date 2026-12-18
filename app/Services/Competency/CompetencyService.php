@@ -295,13 +295,13 @@ class CompetencyService
             $this->enrichDevelopment($state,$people);
             $today = now('Asia/Manila')->toDateString();
             $rows = $this->projection->people($state,$people,$today);
-            $state['governanceAllowed'] = CompetencyDomain::governor($actor);
+            $state['governanceAllowed'] = $actor['role'] === 'admin';
             $state['profileRows'] = $rows;
             $state['metrics'] = $this->projection->metrics($state,$rows,$today);
-            if (CompetencyDomain::governor($actor)) {
+            if ($actor['role'] === 'admin') {
                 $state['auditLog'] = DB::table('competency_audits')->leftJoin('users','users.id','=','competency_audits.actor_id')->orderByDesc('competency_audits.id')->limit(500)->get(['competency_audits.*','users.name','users.personnel_key'])->map(fn ($a)=>['id'=>(string)$a->id,'action'=>$a->action,'detail'=>$a->action,'actorId'=>$a->personnel_key ?? '', 'actorName'=>$a->name ?? 'Framework initialization','createdAt'=>$a->created_at,'entityType'=>$this->entityType($a->entity_type),'entityId'=>$a->entity_id])->all();
             }
-            return ['state'=>$state,'revision'=>(int)$revision,'personnel'=>$people,'permissions'=>['govern'=>CompetencyDomain::governor($actor)],'actor'=>$actor];
+            return ['state'=>$state,'revision'=>(int)$revision,'personnel'=>$people,'permissions'=>['govern'=>$state['governanceAllowed']],'actor'=>$actor];
         });
     }
 

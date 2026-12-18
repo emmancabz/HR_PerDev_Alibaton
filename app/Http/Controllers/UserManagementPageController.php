@@ -27,11 +27,11 @@ class UserManagementPageController extends Controller
         $actor = $request->user();
         abort_unless(in_array($actor?->role, [UserRole::Admin, UserRole::HR], true), 403);
 
-        $warm = ReadModelCache::peek('users', $actor);
+        $warm = ReadModelCache::peek('users', $actor, ['directory-v2']);
 
         return Inertia::render('UserManagement', [
             'directoryPayload' => $warm ?? Inertia::defer(
-                fn (): array => ReadModelCache::remember('users', $actor, fn (): array => $this->directoryPayload($actor)),
+                fn (): array => ReadModelCache::remember('users', $actor, fn (): array => $this->directoryPayload($actor), ['directory-v2']),
             ),
         ]);
     }
@@ -44,7 +44,7 @@ class UserManagementPageController extends Controller
         // Archived personnel are governed in Settings > Archive.
         $personnel = User::query()
             ->canonicalPersonnel()
-            ->when($actor->role === UserRole::HR, fn ($query) => $query->where('role', '!=', UserRole::Admin->value))
+            ->when($actor->role === UserRole::HR, fn ($query) => $query->whereIn('role', [UserRole::User->value, UserRole::HR->value]))
             ->with('manager:id,personnel_key,name,position,department')
             ->whereNull('anonymized_at')
             ->whereNull('archived_at')
@@ -55,9 +55,10 @@ class UserManagementPageController extends Controller
             ->reject(fn (User $user): bool => $user->employment_status === 'Incoming')
             ->values();
 
-        $lastLogins = $this->lastLoginMap();
-        $failedSignIns = $this->failedSignInMap();
-        $activity = $this->activityMap();
+        $admin = $actor->role === UserRole::Admin;
+        $lastLogins = $admin ? $this->lastLoginMap() : collect();
+        $failedSignIns = $admin ? $this->failedSignInMap() : collect();
+        $activity = $admin ? $this->activityMap() : collect();
         $development = $this->developmentMap($directoryUsers);
 
         return [
@@ -69,9 +70,12 @@ class UserManagementPageController extends Controller
                     $activity->get($user->id, collect()),
                     $development->get($user->id, $this->emptyDevelopment($user)),
                     $this->workforceReference->person($user->personnel_key),
-                ))->values()->all(),
+                ))->map(fn (array $row): array => $admin ? $row : array_diff_key($row, array_flip([
+                    'lastLogin', 'failedSignInCount', 'mfaStatus', 'mfaMethod', 'accessChangedAt',
+                    'accessReason', 'accessReference', 'accessAuthorizedBy', 'activity', 'authenticationStatus',
+                ])))->values()->all(),
                 'incomingRecords' => $this->incomingRows($personnel),
-                'issues' => $this->issueRows(),
+                'issues' => $admin ? $this->issueRows() : [],
                 'pendingVerifications' => [],
             ],
             'availablePersonnel' => [],

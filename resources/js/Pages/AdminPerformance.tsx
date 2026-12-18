@@ -315,7 +315,7 @@ const PERFORMANCE_WORKSPACE_TABS: {
 const PERFORMANCE_WORKSPACES = PERFORMANCE_WORKSPACE_TABS.map(
   (tab) => tab.label,
 ) as PerformanceWorkspaceTab[];
-
+const HR_PERFORMANCE_WORKSPACES = PERFORMANCE_WORKSPACES.filter(tab => tab !== "Review Governance");
 type FormState = {
   id: string | null;
   personId: string;
@@ -855,9 +855,9 @@ function EvaluationDetailsModal({
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-extrabold text-slate-900">Awaiting Calibration</p>
                     <p className="mt-1 text-[11px] leading-5 text-slate-600">
-                      {isLeadership360
-                        ? "Required 360° feedback coverage is complete and the system has consolidated the multi-source leadership result. Opening this submitted record starts the Admin/HR calibration review automatically; contributor identities remain protected and the record is not finalized until an authorized decision is made."
-                        : "The evaluator has submitted the formal review. Opening the record starts the Admin/HR calibration review automatically. The submitted rating remains unchanged until you either return the review for revision or approve and finalize it."}
+                      {!canManage ? "This review is awaiting calibration by an administrator." : isLeadership360
+                        ? "Required 360° feedback coverage is complete and the system has consolidated the multi-source leadership result. Opening this submitted record starts the Admin calibration review automatically; contributor identities remain protected and the record is not finalized until an authorized decision is made."
+                        : "The evaluator has submitted the formal review. Opening the record starts the Admin calibration review automatically. The submitted rating remains unchanged until you either return the review for revision or approve and finalize it."}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2 text-[10px] font-semibold">
                       <span className="rounded-full border border-amber-200 bg-white px-2.5 py-1 text-slate-700">
@@ -872,7 +872,7 @@ function EvaluationDetailsModal({
               </div>
             </div>
           )}
-          {workflowState === "Calibration In Review" && (
+          {canManage && workflowState === "Calibration In Review" && (
             <div>
               <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Calibration Review
@@ -1390,7 +1390,7 @@ export default function PerformanceManagement({
   const [levelFilter, setLevelFilter] = useState("All Rating Levels");
   const [activeCard, setActiveCard] = useState<OverviewCardKey>("averageRating");
   const [workspaceTab, setWorkspaceTab] = useHashWorkspace<PerformanceWorkspaceTab>(
-    PERFORMANCE_WORKSPACES,
+    authUser.role === "admin" ? PERFORMANCE_WORKSPACES : HR_PERFORMANCE_WORKSPACES,
     "Overview",
   );
   const [evaluatorFilter, setEvaluatorFilter] = useState("");
@@ -1511,11 +1511,9 @@ export default function PerformanceManagement({
     currentActor?.fullName ??
     "Current user";
   const canManagePerformance =
-    backend.actor?.capabilities.operatePerformance ??
-    (authUser.role === "admin" || authUser.role === "hr");
+    authUser.role === "admin" && (backend.actor?.capabilities.operatePerformance ?? true);
   const canConfigurePerformance =
-    backend.actor?.capabilities.configurePerformance ??
-    (authUser.role === "admin" || authUser.role === "hr");
+    authUser.role === "admin" && (backend.actor?.capabilities.configurePerformance ?? true);
 
 
   useEffect(() => {
@@ -1575,7 +1573,8 @@ export default function PerformanceManagement({
   }
 
   function openEvaluatorManagementPage(target?: { evaluatorId?: string; personId?: string; cycleId?: string }) {
-    const routeName = authUser.role === "hr" ? "hr.performance.evaluators" : "admin.performance.evaluators";
+    if (!canConfigurePerformance) return;
+    const routeName = "admin.performance.evaluators";
     if (!route().has(routeName)) return;
     const params = new URLSearchParams();
     if (goalsCycleId) params.set("performance_cycle", goalsCycleId);
@@ -2868,7 +2867,7 @@ export default function PerformanceManagement({
         return { allowed: false, reason: "Only a submitted review can enter calibration review." };
       }
       if (!canManagePerformance) {
-        return { allowed: false, reason: "Calibration requires authorized Admin/HR access." };
+        return { allowed: false, reason: "Calibration requires authorized Admin access." };
       }
       return { allowed: true, reason: "Start calibration review." };
     }
@@ -2882,7 +2881,7 @@ export default function PerformanceManagement({
           };
         }
         if (!canManagePerformance) {
-          return { allowed: false, reason: "Only authorized Admin/HR can approve calibration." };
+          return { allowed: false, reason: "Only authorized Admin can approve calibration." };
         }
         return { allowed: true, reason: "Approve calibration and finalize." };
       }
@@ -3370,7 +3369,7 @@ export default function PerformanceManagement({
         hrOutcomeNote: pipOutcomeNote.trim(),
       });
       setPipGovernanceMode(null);
-      setPhase4Message("PIP closed with a recorded HR/Admin outcome and audit history.");
+      setPhase4Message("PIP closed with a recorded Admin outcome and audit history.");
     } catch (error) {
       setPhase4Message(
         error instanceof Error
@@ -3537,7 +3536,7 @@ export default function PerformanceManagement({
       pipDraft.firstMilestoneDate < pipDraft.targetEndDate,
   );
 
-  if (performanceView === "manage-evaluators" || workspaceTab === "Review Governance") {
+  if (canConfigurePerformance && (performanceView === "manage-evaluators" || workspaceTab === "Review Governance")) {
     const pageSize = 10;
     const filteredGovernanceRows = reviewGovernance.rows.filter((row) => {
       const departmentMatches =
@@ -5655,11 +5654,11 @@ export default function PerformanceManagement({
                         ) : !selectedPipCheckInsComplete ? (
                           <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
                             <p className="text-[10px] font-bold text-amber-800">Outcome review is due, but required check-ins are incomplete.</p>
-                            <p className="mt-1 text-[10px] leading-4 text-amber-700">The PIP owner must complete the remaining check-in records before Admin/HR can close or extend the plan.</p>
+                            <p className="mt-1 text-[10px] leading-4 text-amber-700">The PIP owner must complete the remaining check-in records before Admin can close or extend the plan.</p>
                           </div>
                         ) : (
                           <div className="mt-4 space-y-3">
-                            {pipGovernanceMode === null && (
+                            {canManagePerformance && pipGovernanceMode === null && (
                               <div className="flex flex-wrap gap-2">
                                 <button type="button" onClick={() => { setPipGovernanceMode("close"); setPipOutcomeResult("Expectations Met"); setPipOutcomeNote(""); }} className="rounded-lg bg-emerald-600 px-3.5 py-2 text-[10px] font-bold text-white hover:bg-emerald-700">Close PIP</button>
                                 <button type="button" onClick={() => { setPipGovernanceMode("extend"); setPipExtensionReason(""); setPipExtensionTargetDate(addDaysToIsoDate(pipToday, 30)); setPipExtensionCheckInDate(addDaysToIsoDate(pipToday, 14)); setPipExtensionCheckInTitle("Extension progress check-in"); }} className="rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-[10px] font-bold text-amber-800 hover:bg-amber-50">Extend Plan</button>

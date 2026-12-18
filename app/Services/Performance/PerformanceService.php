@@ -152,8 +152,8 @@ class PerformanceService
                 'role' => $actor->role->value,
                 'capabilities' => [
                     'monitorOrganization' => $actor->isPerformanceOperator(),
-                    'configurePerformance' => $actor->isPerformanceOperator(),
-                    'operatePerformance' => $actor->isPerformanceOperator(),
+                    'configurePerformance' => $actor->role === UserRole::Admin,
+                    'operatePerformance' => $actor->role === UserRole::Admin,
                     'evaluateAssignedPeople' => (bool) $actor->evaluator_capable,
                 ],
             ],
@@ -179,7 +179,7 @@ class PerformanceService
 
     public function syncConfiguration(User $actor, array $payload, bool $preserveGoalProgress = true): array
     {
-        $this->requireOperator($actor);
+        $this->requirePerformanceAdmin($actor);
 
         DB::transaction(function () use ($actor, $payload, $preserveGoalProgress): void {
             foreach ($payload['cycles'] ?? [] as $cycle) {
@@ -365,7 +365,7 @@ class PerformanceService
                 $this->syncCalibration($actor, $row, [
                     'calibrationStatus' => 'In Review',
                     'calibrationHistory' => [[
-                        'notes' => 'Calibration review started by authorized Admin/HR.',
+                        'notes' => 'Calibration review started by authorized Admin.',
                     ]],
                 ]);
 
@@ -520,7 +520,7 @@ class PerformanceService
                     ]);
                 }
                 $eventType = 'Evaluator Goal Progress Verification';
-            } elseif ($actor->isPerformanceOperator() && $administrativeCorrection) {
+            } elseif ($actor->role === UserRole::Admin && $administrativeCorrection) {
                 if ($cleanReason === '') {
                     throw ValidationException::withMessages([
                         'reason' => 'Administrative Goal/KPI corrections require a documented reason.',
@@ -690,9 +690,7 @@ class PerformanceService
 
     public function transitionPipGovernance(User $actor, string $pipKey, string $action, array $payload): array
     {
-        if (! $actor->isPerformanceOperator()) {
-            $this->deny('Only authorized Admin/HR operators may govern PIP outcomes.');
-        }
+        $this->requirePerformanceAdmin($actor);
 
         DB::transaction(function () use ($actor, $pipKey, $action, $payload): void {
             $pip = DB::table('performance_improvement_plans')
@@ -1205,7 +1203,7 @@ class PerformanceService
 
     private function reopenReview(User $actor, object $row, array $requested): void
     {
-        $this->requireOperator($actor);
+        $this->requirePerformanceAdmin($actor);
         $history = Arr::last($requested['revisionHistory'] ?? []);
         $reason = trim((string) ($history['reason'] ?? ''));
         if ($reason === '') {
@@ -1241,7 +1239,7 @@ class PerformanceService
             return;
         }
 
-        $this->requireOperator($actor);
+        $this->requirePerformanceAdmin($actor);
         if (! $row->calibration_required) {
             throw ValidationException::withMessages(['reviews' => 'Calibration is not enabled for this cycle.']);
         }
@@ -3659,10 +3657,10 @@ class PerformanceService
         }
     }
 
-    private function requireOperator(User $actor): void
+    private function requirePerformanceAdmin(User $actor): void
     {
-        if (! $actor->isPerformanceOperator()) {
-            $this->deny('This action requires authorized Admin/HR access.');
+        if ($actor->role !== UserRole::Admin) {
+            $this->deny('This action requires Performance administrator access.');
         }
     }
 

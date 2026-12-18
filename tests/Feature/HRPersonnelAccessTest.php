@@ -14,7 +14,7 @@ class HRPersonnelAccessTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_hr_can_open_the_operational_personnel_workspace_and_performance_evaluator_page(): void
+    public function test_hr_can_view_personnel_but_not_evaluator_governance(): void
     {
         $this->seed(CanonicalPersonnelSeeder::class);
 
@@ -27,10 +27,10 @@ class HRPersonnelAccessTest extends TestCase
 
         $this->actingAs($hr)
             ->get(route('hr.performance.evaluators'))
-            ->assertOk();
+            ->assertForbidden();
     }
 
-    public function test_hr_can_govern_non_admin_personnel_but_cannot_mutate_an_admin_account(): void
+    public function test_hr_cannot_change_accounts_or_send_access_links(): void
     {
         $this->seed(CanonicalPersonnelSeeder::class);
 
@@ -47,15 +47,19 @@ class HRPersonnelAccessTest extends TestCase
             ->firstOrFail();
 
         $this->assertNotSame(UserRole::Admin, $subject->role);
+        $before = $subject->pnd_access_status;
 
         $this->actingAs($hr)->patchJson(route('admin.users.access.update', $subject), [
             'status' => 'Suspended',
             'reason' => 'Authorized HR personnel access review requires temporary suspension.',
             'reference' => 'HR-ACCESS-TEST',
             'authorizedBy' => $hr->name,
-        ])->assertOk();
+        ])->assertForbidden();
 
-        $this->assertSame('Suspended', $subject->fresh()->pnd_access_status);
+        $this->patchJson(route('admin.users.role.update', $subject), ['role' => 'admin'])->assertForbidden();
+        $this->postJson(route('admin.users.access-link.send', $subject), ['purpose' => 'password_reset'])->assertForbidden();
+        $this->assertSame($before, $subject->fresh()->pnd_access_status);
+        $this->assertSame($subject->role, $subject->fresh()->role);
 
         $this->actingAs($hr)->patchJson(route('admin.users.access.update', $admin), [
             'status' => 'Suspended',
@@ -64,7 +68,7 @@ class HRPersonnelAccessTest extends TestCase
             'authorizedBy' => $hr->name,
         ])->assertForbidden();
     }
-    public function test_hr_has_a_full_dashboard_and_can_configure_performance_governance(): void
+    public function test_hr_can_monitor_but_not_configure_performance(): void
     {
         $this->seed(PerformanceSeeder::class);
 
@@ -85,13 +89,14 @@ class HRPersonnelAccessTest extends TestCase
         $service = app(PerformanceService::class);
         $state = $service->state($hr);
 
-        $this->assertTrue($state['actor']['capabilities']['configurePerformance']);
-        $this->assertTrue($state['actor']['capabilities']['operatePerformance']);
+        $this->assertFalse($state['actor']['capabilities']['configurePerformance']);
+        $this->assertFalse($state['actor']['capabilities']['operatePerformance']);
+        $this->assertTrue($state['actor']['capabilities']['monitorOrganization']);
 
-        $synced = $service->syncConfiguration($hr, [
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
+        $service->syncConfiguration($hr, [
             'goalTemplates' => $state['goalTemplates'],
         ]);
-        $this->assertSame('hr', $synced['actor']['role']);
     }
 
 }

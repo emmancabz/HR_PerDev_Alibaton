@@ -81,23 +81,30 @@ class TrainingWorkflowTest extends TestCase
         $this->assertSame($this->admin->id, $attendance->fresh()->finalized_by);
     }
 
-    public function test_hr_finalizes_attendance_assessment_completion_and_training_certificate(): void
+    public function test_hr_cannot_finalize_attendance(): void
+    {
+        [, $session] = $this->scheduledEnrollment();
+        $this->expectException(\Illuminate\Auth\Access\AuthorizationException::class);
+        $this->training->finalizeAttendance($this->hr, $session);
+    }
+
+    public function test_admin_finalizes_attendance_and_completion_after_draft_entry(): void
     {
         [, $session, $enrollment] = $this->scheduledEnrollment();
         $attendance = TrainingAttendanceRecord::query()->firstOrFail();
         $this->training->transitionSession($this->hr, $session, 'Ongoing');
         $this->training->recordAttendance($this->facilitator, $attendance, 'Present', 'Verified at the Training venue; HR 2 is not connected.');
-        $this->training->finalizeAttendance($this->hr, $session);
-        $this->training->transitionSession($this->hr, $session->fresh(), 'Completed');
+        $this->training->finalizeAttendance($this->admin, $session);
+        $this->training->transitionSession($this->admin, $session->fresh(), 'Completed');
         $this->training->assess($this->facilitator, $enrollment, [
             'result' => 'Passed', 'score' => 92, 'maximumScore' => 100,
             'checklist' => [['criterion' => 'Demonstrates the documented safety sequence', 'met' => true]],
             'notes' => 'Practical sequence completed under observation.',
         ]);
-        $completion = $this->training->finalizeCompletion($this->hr, $enrollment, 'Passed', 'Attendance and practical assessment verified.');
+        $completion = $this->training->finalizeCompletion($this->admin, $enrollment, 'Passed', 'Attendance and practical assessment verified.');
 
         $this->assertSame('100.00', $completion->attendance_rate);
-        $this->assertDatabaseHas('training_completions', ['id' => $completion->id, 'status' => 'Passed', 'finalized_by' => $this->hr->id]);
+        $this->assertDatabaseHas('training_completions', ['id' => $completion->id, 'status' => 'Passed', 'finalized_by' => $this->admin->id]);
         $this->assertDatabaseHas('training_certificates', ['completion_id' => $completion->id, 'status' => 'Active']);
         $this->assertDatabaseHas('training_enrollments', ['id' => $enrollment->id, 'status' => 'Completed']);
     }
@@ -108,12 +115,12 @@ class TrainingWorkflowTest extends TestCase
         $attendance = TrainingAttendanceRecord::query()->firstOrFail();
         $this->training->transitionSession($this->hr, $session, 'Ongoing');
         $this->training->recordAttendance($this->hr, $attendance, 'Absent', 'Participant was not present; HR 2 is not connected.');
-        $this->training->finalizeAttendance($this->hr, $session);
-        $this->training->transitionSession($this->hr, $session->fresh(), 'Completed');
+        $this->training->finalizeAttendance($this->admin, $session);
+        $this->training->transitionSession($this->admin, $session->fresh(), 'Completed');
         $this->training->assess($this->hr, $enrollment, ['result' => 'Passed', 'score' => 90, 'maximumScore' => 100, 'checklist' => [], 'notes' => null]);
 
         $this->expectException(ValidationException::class);
-        $this->training->finalizeCompletion($this->hr, $enrollment, 'Passed');
+        $this->training->finalizeCompletion($this->admin, $enrollment, 'Passed');
     }
 
     public function test_learner_state_contains_only_the_authenticated_participants_training(): void
@@ -394,8 +401,8 @@ class TrainingWorkflowTest extends TestCase
 
         $this->training->transitionSession($this->hr, $session, 'Ongoing');
         $this->training->recordAttendance($this->facilitator, $attendance, 'Present', 'Verified at the Training venue.');
-        $this->training->finalizeAttendance($this->hr, $session->fresh());
-        $this->training->transitionSession($this->hr, $session->fresh(), 'Completed');
+        $this->training->finalizeAttendance($this->admin, $session->fresh());
+        $this->training->transitionSession($this->admin, $session->fresh(), 'Completed');
 
         $beforeClose = $this->training->state($this->participant);
         $this->assertCount(1, $beforeClose['trainerEvaluationTasks']);
@@ -466,8 +473,8 @@ class TrainingWorkflowTest extends TestCase
 
         $this->training->transitionSession($this->hr, $session, 'Ongoing');
         $this->training->recordAttendance($this->hr, $attendance, 'Absent', 'Participant did not attend.');
-        $this->training->finalizeAttendance($this->hr, $session->fresh());
-        $this->training->transitionSession($this->hr, $session->fresh(), 'Completed');
+        $this->training->finalizeAttendance($this->admin, $session->fresh());
+        $this->training->transitionSession($this->admin, $session->fresh(), 'Completed');
 
         $this->travelTo(CarbonImmutable::parse('2026-10-01 08:00:00', 'Asia/Manila'));
 
@@ -483,16 +490,16 @@ class TrainingWorkflowTest extends TestCase
         );
     }
 
-    public function test_admin_or_hr_governance_can_revoke_a_training_certificate(): void
+    public function test_admin_governance_can_revoke_a_training_certificate(): void
     {
         [, $session, $enrollment] = $this->scheduledEnrollment();
         $attendance = TrainingAttendanceRecord::query()->firstOrFail();
         $this->training->transitionSession($this->hr, $session, 'Ongoing');
         $this->training->recordAttendance($this->hr, $attendance, 'Present', 'Verified by the Training Officer.');
-        $this->training->finalizeAttendance($this->hr, $session);
-        $this->training->transitionSession($this->hr, $session->fresh(), 'Completed');
+        $this->training->finalizeAttendance($this->admin, $session);
+        $this->training->transitionSession($this->admin, $session->fresh(), 'Completed');
         $this->training->assess($this->hr, $enrollment, ['result' => 'Passed', 'score' => 90, 'maximumScore' => 100, 'checklist' => [], 'notes' => null]);
-        $certificate = $this->training->finalizeCompletion($this->hr, $enrollment, 'Passed')->certificate;
+        $certificate = $this->training->finalizeCompletion($this->admin, $enrollment, 'Passed')->certificate;
 
         $this->training->revokeCertificate($this->admin, $certificate, 'Governance correction.');
         $this->assertDatabaseHas('training_certificates', ['id' => $certificate->id, 'status' => 'Revoked', 'revoked_by' => $this->admin->id]);

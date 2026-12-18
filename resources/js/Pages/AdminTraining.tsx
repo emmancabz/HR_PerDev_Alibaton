@@ -507,7 +507,7 @@ export default function AdminTraining({ initialTrainingState }: Props) {
             <TrainingDetails
                 row={selectedSession}
                 canManage={state.actor.canManage}
-                canFinalize={state.actor.canFinalize}
+                canFinalize={state.actor.role === "admin" && state.actor.canFinalize}
                 busy={busy}
                 onAddParticipants={() => { setExpandedSession(null); setAddParticipantsRow(selectedSession); }}
                 onStart={() => void mutate(() => trainingClient.transitionSession(selectedSession.session.id, "Ongoing"), "Training session started. Attendance can now be recorded.")}
@@ -822,7 +822,7 @@ function AttendanceModal({ row, busy, error, onClose, onSave }: { row: RegisterR
 
     return <AppModal show title="Manage Attendance" description={`${row.program.title} · ${formatDateTime(row.session.startsAt)}`} onClose={onClose} maxWidth="2xl" footer={<><button type="button" className={button} onClick={onClose} disabled={busy}>Cancel</button><button type="button" className={primary} disabled={busy || drafts.some((item) => !item.id)} onClick={() => void save()}>{busy ? "Saving…" : "Save Attendance"}</button></>}>
         {error && <div role="alert" className="mb-4 rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">{error}</div>}
-        <p className="mb-3 text-xs leading-5 text-slate-500">Record attendance first. Finalization remains a separate Admin/HR governance action and locks the attendance records.</p>
+        <p className="mb-3 text-xs leading-5 text-slate-500">Record attendance first. Finalization remains a separate Admin governance action and locks the attendance records.</p>
         <div className="max-h-[420px] space-y-3 overflow-y-auto">
             {drafts.map((item, index) => <div key={item.id || item.participant} className="rounded-xl border border-slate-200 bg-white p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-bold text-slate-900">{item.participant}</p><SystemSelect className="min-w-36" value={item.status} onChange={(event) => setDrafts((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, status: event.target.value as (typeof statuses)[number] } : row))}>{statuses.map((status) => <option key={status}>{status}</option>)}</SystemSelect></div><div className="mt-2"><Field label="Attendance note" hint={item.synced ? "Workforce evidence is synced; a note is optional." : "A note is required for non-Pending attendance because HR2 evidence is not connected/synced."}><input className={input} value={item.note} onChange={(event) => setDrafts((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, note: event.target.value } : row))} /></Field></div></div>)}
         </div>

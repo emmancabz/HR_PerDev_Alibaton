@@ -46,13 +46,13 @@ class ReportsAndSettingsWorkflowTest extends TestCase
         $service = app(SystemSettingsService::class);
 
         $service->update($admin, ['organization.name' => 'Alibaton Construction and Logistics Incorporated'], 'Approved organization identity standard.');
-        $service->update($hr, ['reporting.default_period_days' => 120], 'Approved reporting review window.');
+        $service->update($admin, ['reporting.default_period_days' => 120], 'Approved reporting review window.');
 
         $this->assertDatabaseCount('system_setting_audits', 2);
         $this->assertSame('Approved organization identity standard.', SystemSettingAudit::query()->where('setting_key', 'organization.name')->firstOrFail()->reason);
 
         $this->expectException(AuthorizationException::class);
-        $service->update($hr, ['organization.timezone' => 'UTC'], 'Attempted unauthorized organization change.');
+        $service->update($hr, ['reporting.default_period_days' => 30], 'Unauthorized reporting change.');
     }
 
     public function test_user_settings_payload_excludes_organization_governance_data(): void
