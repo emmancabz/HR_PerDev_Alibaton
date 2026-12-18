@@ -190,7 +190,7 @@ const navigation: {
     {
         label: 'Organization & Reporting',
         icon: Building2,
-        staffOnly: true,
+        adminOnly: true,
         protected: true,
     },
     { label: 'Sign-in Protection', icon: KeyRound, protected: true },
@@ -200,7 +200,7 @@ const navigation: {
         adminOnly: true,
         protected: true,
     },
-    { label: 'Audit Trail', icon: ScrollText, staffOnly: true },
+    { label: 'Audit Trail', icon: ScrollText, adminOnly: true },
     { label: 'Archive', icon: Archive, adminOnly: true },
 ];
 
@@ -430,15 +430,7 @@ function SettingsContent({
         setSaving(true);
         setFlash(null);
         try {
-            const submitted =
-                state.role === 'hr'
-                    ? {
-                          'reporting.default_period_days':
-                              values['reporting.default_period_days'],
-                          'reporting.filename_prefix':
-                              values['reporting.filename_prefix'],
-                      }
-                    : values;
+            const submitted = values;
             const response = await axios.put(
                 route('governance.api.settings.update'),
                 { values: submitted, reason },
@@ -948,7 +940,7 @@ function ProfilePanel({
             target: 'Organization & Reporting',
             description: 'Manage controlled organization-wide display and reporting defaults.',
             icon: Building2,
-            staffOnly: true,
+            adminOnly: true,
             protected: true,
         },
         {
@@ -1168,7 +1160,7 @@ function ProfilePanel({
                             Keep account security, integrations, organization controls, and retention governance in focused workspaces.
                         </p>
                     </div>
-                    {state.role !== 'user' && (
+                    {state.role === 'admin' && (
                         <button
                             type="button"
                             onClick={() => openWorkspace('Audit Trail')}

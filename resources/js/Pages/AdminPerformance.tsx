@@ -315,7 +315,7 @@ const PERFORMANCE_WORKSPACE_TABS: {
 const PERFORMANCE_WORKSPACES = PERFORMANCE_WORKSPACE_TABS.map(
   (tab) => tab.label,
 ) as PerformanceWorkspaceTab[];
-
+const HR_PERFORMANCE_WORKSPACES = PERFORMANCE_WORKSPACES.filter(tab => tab !== "Review Governance");
 type FormState = {
   id: string | null;
   personId: string;
@@ -1390,7 +1390,7 @@ export default function PerformanceManagement({
   const [levelFilter, setLevelFilter] = useState("All Rating Levels");
   const [activeCard, setActiveCard] = useState<OverviewCardKey>("averageRating");
   const [workspaceTab, setWorkspaceTab] = useHashWorkspace<PerformanceWorkspaceTab>(
-    PERFORMANCE_WORKSPACES,
+    authUser.role === "admin" ? PERFORMANCE_WORKSPACES : HR_PERFORMANCE_WORKSPACES,
     "Overview",
   );
   const [evaluatorFilter, setEvaluatorFilter] = useState("");
@@ -1511,11 +1511,9 @@ export default function PerformanceManagement({
     currentActor?.fullName ??
     "Current user";
   const canManagePerformance =
-    backend.actor?.capabilities.operatePerformance ??
-    (authUser.role === "admin" || authUser.role === "hr");
+    authUser.role === "admin" && (backend.actor?.capabilities.operatePerformance ?? true);
   const canConfigurePerformance =
-    backend.actor?.capabilities.configurePerformance ??
-    (authUser.role === "admin" || authUser.role === "hr");
+    authUser.role === "admin" && (backend.actor?.capabilities.configurePerformance ?? true);
 
 
   useEffect(() => {
@@ -1575,7 +1573,8 @@ export default function PerformanceManagement({
   }
 
   function openEvaluatorManagementPage(target?: { evaluatorId?: string; personId?: string; cycleId?: string }) {
-    const routeName = authUser.role === "hr" ? "hr.performance.evaluators" : "admin.performance.evaluators";
+    if (!canConfigurePerformance) return;
+    const routeName = "admin.performance.evaluators";
     if (!route().has(routeName)) return;
     const params = new URLSearchParams();
     if (goalsCycleId) params.set("performance_cycle", goalsCycleId);
@@ -2868,7 +2867,7 @@ export default function PerformanceManagement({
         return { allowed: false, reason: "Only a submitted review can enter calibration review." };
       }
       if (!canManagePerformance) {
-        return { allowed: false, reason: "Calibration requires authorized Admin/HR access." };
+        return { allowed: false, reason: "Calibration requires authorized Admin access." };
       }
       return { allowed: true, reason: "Start calibration review." };
     }
@@ -2882,7 +2881,7 @@ export default function PerformanceManagement({
           };
         }
         if (!canManagePerformance) {
-          return { allowed: false, reason: "Only authorized Admin/HR can approve calibration." };
+          return { allowed: false, reason: "Only authorized Admin can approve calibration." };
         }
         return { allowed: true, reason: "Approve calibration and finalize." };
       }
@@ -3537,7 +3536,7 @@ export default function PerformanceManagement({
       pipDraft.firstMilestoneDate < pipDraft.targetEndDate,
   );
 
-  if (performanceView === "manage-evaluators" || workspaceTab === "Review Governance") {
+  if (canConfigurePerformance && (performanceView === "manage-evaluators" || workspaceTab === "Review Governance")) {
     const pageSize = 10;
     const filteredGovernanceRows = reviewGovernance.rows.filter((row) => {
       const departmentMatches =
@@ -5659,7 +5658,7 @@ export default function PerformanceManagement({
                           </div>
                         ) : (
                           <div className="mt-4 space-y-3">
-                            {pipGovernanceMode === null && (
+                            {canManagePerformance && pipGovernanceMode === null && (
                               <div className="flex flex-wrap gap-2">
                                 <button type="button" onClick={() => { setPipGovernanceMode("close"); setPipOutcomeResult("Expectations Met"); setPipOutcomeNote(""); }} className="rounded-lg bg-emerald-600 px-3.5 py-2 text-[10px] font-bold text-white hover:bg-emerald-700">Close PIP</button>
                                 <button type="button" onClick={() => { setPipGovernanceMode("extend"); setPipExtensionReason(""); setPipExtensionTargetDate(addDaysToIsoDate(pipToday, 30)); setPipExtensionCheckInDate(addDaysToIsoDate(pipToday, 14)); setPipExtensionCheckInTitle("Extension progress check-in"); }} className="rounded-lg border border-amber-300 bg-white px-3.5 py-2 text-[10px] font-bold text-amber-800 hover:bg-amber-50">Extend Plan</button>

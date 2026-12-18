@@ -93,7 +93,9 @@ class CompetencyDomain
             $this->check(!isset($seen[$collection][$id]), 'A record may appear only once in one transaction.');
             $seen[$collection][$id] = true;
             $old = self::find($state[$collection], $id);
-            if (!in_array($collection, ['assessments','acknowledgmentEvents'], true)) $this->check(self::governor($actor), 'This action requires Admin or HR governance.', 403);
+            if (!in_array($collection, ['assessments','acknowledgmentEvents'], true)) {
+                    $this->check($actor['role'] === 'admin' || ($collection === 'recommendations' && self::governor($actor)), 'This action requires administrator access.', 403);
+                }
             $record = match ($collection) {
                 'competencies', 'roleProfiles' => $this->framework($collection, $input, $old, $state, $people, $actor, $now),
                 'cycles' => $this->cycle($input, $old, $state, $actor, $now),
@@ -299,7 +301,7 @@ class CompetencyDomain
         $record = $old;
         $isSubject = $actor['personnelKey'] === $person['id'];
         $canRate = $actor['personnelKey'] === $old['assessorId'] && self::authorized($state,$people,$old['assessorId'],$person,$profile);
-        $isGovernor = self::governor($actor);
+        $isGovernor = $actor['role'] === 'admin';
         $editing = in_array($old['status'],['Pending','In Progress','Returned for Revision'],true);
         $cycleOpen = $cycle['status'] === 'Active' && $cycle['startDate'] <= substr($now,0,10) && $cycle['endDate'] >= substr($now,0,10);
         $currentProfile = self::resolveProfile($state,$person,substr($now,0,10));

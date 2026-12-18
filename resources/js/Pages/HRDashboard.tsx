@@ -181,7 +181,7 @@ const activityIcon: Record<string, ComponentType<{ className?: string }>> = {
 };
 
 const quickAccess = [
-    { label: 'Users', icon: Users, href: () => route('hr.users.index') },
+    { label: 'Personnel', icon: Users, href: () => route('hr.users.index') },
     { label: 'Performance', icon: Star, href: () => route('hr.performance.index') },
     { label: 'Competency', icon: Target, href: () => route('hr.competency.index') },
     { label: 'Learning', icon: BookOpenCheck, href: () => route('hr.learning.index') },

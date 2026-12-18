@@ -138,6 +138,7 @@ const WORKSPACE_TABS: { label: WorkspaceTab; icon: LucideIcon }[] = [
 const COMPETENCY_WORKSPACES = WORKSPACE_TABS.map(
     (tab) => tab.label,
 ) as WorkspaceTab[];
+const HR_COMPETENCY_WORKSPACES = COMPETENCY_WORKSPACES.filter(tab => tab !== "Competency Framework");
 
 type DetailSelection =
     | { kind: "competency"; id: string }
@@ -216,14 +217,10 @@ export default function AdminCompetency() {
     );
     const actorId = authUser.personnel_key ?? actor?.id ?? "";
     const actorName = actor?.fullName ?? authUser.name ?? "Current Admin User";
-    const canValidate =
-        actor?.accessRole === "Admin" ||
-        actor?.accessRole === "HR" ||
-        authUser.role === "admin" ||
-        authUser.role === "hr";
+    const canValidate = authUser.role === "admin";
 
     const [workspaceTab, setWorkspaceTab] = useHashWorkspace<WorkspaceTab>(
-        COMPETENCY_WORKSPACES,
+        canValidate ? COMPETENCY_WORKSPACES : HR_COMPETENCY_WORKSPACES,
         "Overview",
     );
     const [workspaceFocus, setWorkspaceFocus] = useState("");
@@ -331,6 +328,7 @@ export default function AdminCompetency() {
     }
 
     function navigate(tab: WorkspaceTab, focus = "") {
+    if (!canValidate && tab === "Competency Framework") return;
         setWorkspaceTab(tab);
         setWorkspaceFocus(focus);
         setAssessmentDetailContext("workspace");
@@ -2621,7 +2619,7 @@ export default function AdminCompetency() {
                             }}
                             onCreate={() => setAssignmentFormCycleId(null)}
                         />
-                        <CyclesView
+                        {canValidate && <CyclesView
                             state={state}
                             focus={workspaceFocus}
                             onSelect={(id) =>
@@ -2630,7 +2628,7 @@ export default function AdminCompetency() {
                             onCreate={() => setCycleFormId(null)}
                             onAuthorize={() => setShowAuthorizationForm(true)}
                             onToggleAuthorization={toggleAuthorization}
-                        />
+                        />}
                     </div>
                 )}
 
@@ -2828,7 +2826,7 @@ export default function AdminCompetency() {
                 onConfirm={() => confirmAction?.execute(confirmReason)}
             />
             <CompetencyDetailDrawer
-                competency={selectedCompetency}
+                competency={canValidate ? selectedCompetency : null}
                 state={state}
                 onClose={() => setDetail(null)}
                 onEdit={editCompetency}
@@ -2836,7 +2834,7 @@ export default function AdminCompetency() {
                 onStatus={changeCompetencyStatus}
             />
             <RoleProfileDetailDrawer
-                profile={selectedProfile}
+                profile={canValidate ? selectedProfile : null}
                 state={state}
                 onClose={() => setDetail(null)}
                 onEdit={editProfile}
@@ -2844,7 +2842,7 @@ export default function AdminCompetency() {
                 onArchive={archiveProfile}
             />
             <CycleDetailDrawer
-                cycle={selectedCycle}
+                cycle={canValidate ? selectedCycle : null}
                 state={state}
                 onClose={() => setDetail(null)}
                 onEdit={(id) => setCycleFormId(id)}

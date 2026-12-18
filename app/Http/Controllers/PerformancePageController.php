@@ -25,6 +25,7 @@ class PerformancePageController extends Controller
 
     public function evaluatorAdministration(Request $request): Response
     {
+        abort_unless($request->user()?->role === \App\Enums\UserRole::Admin, 403);
         return Inertia::render('AdminPerformance', [
             'performanceView' => 'manage-evaluators',
             'initialPerformanceState' => ReadModelCache::remember(

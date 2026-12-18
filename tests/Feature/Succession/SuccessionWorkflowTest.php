@@ -41,9 +41,9 @@ class SuccessionWorkflowTest extends TestCase
     {
         $position = $this->succession->savePosition($this->admin, $this->positionPayload());
         $this->assertDatabaseHas('succession_critical_positions', ['id' => $position->id, 'status' => 'Draft']);
-        $this->succession->transitionPosition($this->hr, $position, 'Active');
+        $this->succession->transitionPosition($this->admin, $position, 'Active');
         $this->assertSame('Active', $position->fresh()->status);
-        $this->assertDatabaseHas('succession_audit_events', ['event_type' => 'CriticalPositionStatusChanged', 'actor_id' => $this->hr->id]);
+        $this->assertDatabaseHas('succession_audit_events', ['event_type' => 'CriticalPositionStatusChanged', 'actor_id' => $this->admin->id]);
     }
 
     public function test_candidate_cannot_be_accepted_without_a_finalized_assessment(): void
@@ -54,15 +54,22 @@ class SuccessionWorkflowTest extends TestCase
         $this->succession->transitionCandidate($this->admin, $nomination->fresh(), 'Accepted', 'Succession review approved.');
     }
 
-    public function test_admin_and_hr_can_both_finalize_without_automatic_promotion(): void
+    public function test_hr_cannot_activate_positions(): void
+    {
+        $position = $this->succession->savePosition($this->admin, $this->positionPayload());
+        $this->expectException(\Illuminate\Auth\Access\AuthorizationException::class);
+        $this->succession->transitionPosition($this->hr, $position, 'Active');
+    }
+
+    public function test_admin_finalizes_hr_review_without_automatic_promotion(): void
     {
         [, $nomination] = $this->nomination();
         $this->succession->transitionCandidate($this->hr, $nomination, 'Under Review');
-        $assessment = $this->succession->createAssessment($this->admin, $nomination->fresh(), $this->assessmentPayload());
-        $this->succession->finalizeAssessment($this->hr, $assessment);
+        $assessment = $this->succession->createAssessment($this->hr, $nomination->fresh(), $this->assessmentPayload());
+        $this->succession->finalizeAssessment($this->admin, $assessment);
         $this->succession->transitionCandidate($this->admin, $nomination->fresh(), 'Accepted', 'Finalized evidence supports pipeline inclusion.');
 
-        $this->assertDatabaseHas('succession_readiness_assessments', ['id' => $assessment->id, 'status' => 'Finalized', 'finalized_by' => $this->hr->id]);
+        $this->assertDatabaseHas('succession_readiness_assessments', ['id' => $assessment->id, 'status' => 'Finalized', 'finalized_by' => $this->admin->id]);
         $this->assertDatabaseHas('succession_candidates', ['id' => $nomination->id, 'status' => 'Accepted', 'decided_by' => $this->admin->id]);
         $this->assertSame('user', $this->candidate->fresh()->role->value);
         $this->assertSame('Operations Supervisor', $this->candidate->fresh()->position);
@@ -77,7 +84,7 @@ class SuccessionWorkflowTest extends TestCase
             $this->succession->updateAssessment($this->hr, $assessment->fresh(), $this->assessmentPayload());
             $this->fail('A finalized readiness snapshot must be immutable.');
         } catch (ValidationException) {
-            $replacement = $this->succession->reopenAssessment($this->hr, $assessment->fresh(), 'New finalized source evidence became available.');
+            $replacement = $this->succession->reopenAssessment($this->admin, $assessment->fresh(), 'New finalized source evidence became available.');
             $this->assertSame(2, $replacement->version);
             $this->assertSame($assessment->id, $replacement->supersedes_id);
             $this->assertSame('Draft', $replacement->status);
@@ -102,7 +109,7 @@ class SuccessionWorkflowTest extends TestCase
         $originalSnapshot = $first->fresh()->getAttributes();
 
         $second = $this->succession->reopenAssessment(
-            $this->hr,
+            $this->admin,
             $first->fresh(),
             'Scheduled reassessment'
         );
@@ -116,7 +123,7 @@ class SuccessionWorkflowTest extends TestCase
 
         try {
             $this->succession->reopenAssessment(
-                $this->hr,
+                $this->admin,
                 $first->fresh(),
                 'Attempt to reopen an older version'
             );
@@ -130,7 +137,7 @@ class SuccessionWorkflowTest extends TestCase
         }
 
         $third = $this->succession->reopenAssessment(
-            $this->hr,
+            $this->admin,
             $second->fresh(),
             'Continue the latest assessment lineage'
         );
@@ -224,7 +231,7 @@ class SuccessionWorkflowTest extends TestCase
     private function nomination(): array
     {
         $position = $this->succession->savePosition($this->admin, $this->positionPayload());
-        $this->succession->transitionPosition($this->hr, $position, 'Active');
+        $this->succession->transitionPosition($this->admin, $position, 'Active');
         return [$position, $this->succession->nominate($this->hr, $position->fresh(), $this->candidate->id, 'HR Nomination', 'Candidate has verified role exposure and will undergo governed readiness review.')];
     }
 

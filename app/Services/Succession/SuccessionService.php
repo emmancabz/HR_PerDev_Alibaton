@@ -35,7 +35,7 @@ class SuccessionService
         $readyNow = $accepted->where('latestAssessment.readinessBand', 'Ready Now')->count();
 
         return [
-            'actor' => ['id' => $actor->id, 'role' => $actor->role->value, 'canManage' => true, 'canFinalize' => true],
+            'actor' => ['id' => $actor->id, 'role' => $actor->role->value, 'canManage' => true, 'canFinalize' => $actor->role === UserRole::Admin],
             'personnel' => $personnel,
             'positions' => $rows,
             'metrics' => [
@@ -65,7 +65,7 @@ class SuccessionService
 
     public function savePosition(User $actor, array $data, ?CriticalPosition $position = null): CriticalPosition
     {
-        $this->requireOperator($actor);
+        $this->requireAdmin($actor);
         if ($position && $position->status !== 'Draft') {
             throw ValidationException::withMessages(['position' => 'Only Draft critical positions may be edited. Archive and create a governed replacement when the success profile changes materially.']);
         }
@@ -99,7 +99,7 @@ class SuccessionService
 
     public function transitionPosition(User $actor, CriticalPosition $position, string $status, ?string $reason = null): void
     {
-        $this->requireOperator($actor);
+        $this->requireAdmin($actor);
         $allowed = ['Draft' => ['Active', 'Archived'], 'Active' => ['Archived']];
         if (! in_array($status, $allowed[$position->status] ?? [], true)) {
             throw ValidationException::withMessages(['status' => "A {$position->status} position cannot move to {$status}."]);
@@ -134,6 +134,7 @@ class SuccessionService
     public function transitionCandidate(User $actor, SuccessionCandidate $candidate, string $status, ?string $reason = null): void
     {
         $this->requireOperator($actor);
+        if ($status !== 'Under Review' || $candidate->status !== 'Proposed') $this->requireAdmin($actor);
         $allowed = ['Proposed' => ['Under Review', 'Declined', 'Withdrawn'], 'Under Review' => ['Accepted', 'Declined', 'Withdrawn'], 'Accepted' => ['Withdrawn'], 'Declined' => ['Proposed'], 'Withdrawn' => ['Proposed']];
         if (! in_array($status, $allowed[$candidate->status] ?? [], true)) throw ValidationException::withMessages(['status' => "A {$candidate->status} nomination cannot move to {$status}."]);
         if (in_array($status, ['Accepted', 'Declined', 'Withdrawn'], true) && trim((string) $reason) === '') throw ValidationException::withMessages(['reason' => 'A decision reason is required.']);
@@ -178,7 +179,7 @@ class SuccessionService
 
     public function finalizeAssessment(User $actor, ReadinessAssessment $assessment): void
     {
-        $this->requireOperator($actor);
+        $this->requireAdmin($actor);
         if ($assessment->status !== 'Draft') throw ValidationException::withMessages(['assessment' => 'Only a Draft readiness assessment may be finalized.']);
         if (! $assessment->readiness_band || trim((string) $assessment->reviewer_summary) === '') throw ValidationException::withMessages(['assessment' => 'Readiness band and reviewer summary are required before finalization.']);
         $assessment->update(['status' => 'Finalized', 'finalized_by' => $actor->id, 'finalized_at' => now(), 'updated_by' => $actor->id]);
@@ -187,7 +188,7 @@ class SuccessionService
 
     public function reopenAssessment(User $actor, ReadinessAssessment $assessment, string $reason): ReadinessAssessment
     {
-        $this->requireOperator($actor);
+        $this->requireAdmin($actor);
         if ($assessment->status !== 'Finalized') throw ValidationException::withMessages(['assessment' => 'Only a Finalized readiness assessment may be reopened.']);
         if (trim($reason) === '') throw ValidationException::withMessages(['reason' => 'A reopen reason is required.']);
         $candidate = $assessment->candidateRecord;
@@ -230,7 +231,7 @@ class SuccessionService
 
     public function transitionPlan(User $actor, DevelopmentPlan $plan, string $status, ?string $reason = null): void
     {
-        $this->requireOperator($actor);
+        $this->requireAdmin($actor);
         $allowed = ['Draft' => ['Active', 'Cancelled'], 'Active' => ['Completed', 'Cancelled']];
         if (! in_array($status, $allowed[$plan->status] ?? [], true)) throw ValidationException::withMessages(['status' => "A {$plan->status} plan cannot move to {$status}."]);
         if ($status === 'Active' && $plan->actions()->doesntExist()) throw ValidationException::withMessages(['actions' => 'Add at least one development action before activation.']);
@@ -359,6 +360,11 @@ class SuccessionService
     private function person(User $person): array
     {
         return ['id' => $person->id, 'personnelKey' => $person->personnel_key, 'employeeId' => $person->employee_or_trainee_id, 'name' => $person->name, 'position' => $person->position, 'department' => $person->department, 'personType' => $person->person_type, 'managerId' => $person->manager_id];
+    }
+
+    private function requireAdmin(User $actor): void
+    {
+        if ($actor->role !== UserRole::Admin) throw new AuthorizationException('This succession decision requires Admin access.');
     }
 
     private function requireOperator(User $actor): void
