@@ -30,6 +30,7 @@ type IssuePriority = 'High' | 'Medium' | 'Low';
 type IssueStatus = 'Open' | 'In Progress' | 'Resolved';
 type MajorTab = 'All Users' | 'Incoming Trainees' | 'Account Issues';
 const USER_MANAGEMENT_WORKSPACES: MajorTab[] = ['All Users', 'Incoming Trainees', 'Account Issues'];
+const HR_DIRECTORY_WORKSPACES: MajorTab[] = ['All Users', 'Incoming Trainees'];
 type WorkspaceTab = 'Overview' | 'Account & Access' | 'Development Profile' | 'Activity & Audit';
 type RecommendationStatus = 'Recommended' | 'Under Review' | 'Dismissed';
 type ToastTone = 'success' | 'info' | 'warning';
@@ -516,10 +517,9 @@ type UserManagementPageProps = {
     userDirectorySource?: UserDirectoryPayload['userDirectorySource'];
 };
 
-let userDirectoryPayloadCache: UserDirectoryPayload | null = null;
 const USER_DIRECTORY_CACHE_MAX_AGE_MS = 30 * 60 * 1000;
 
-const userDirectoryStorageKey = (actorId: number) => `pd:user-directory:v1:${actorId}`;
+const userDirectoryStorageKey = (actorId: number) => `pd:user-directory:v2:${actorId}`;
 
 function readPersistedUserDirectory(actorId: number): UserDirectoryPayload | null {
     if (typeof window === 'undefined' || !Number.isFinite(actorId) || actorId < 1) return null;
@@ -539,7 +539,6 @@ function readPersistedUserDirectory(actorId: number): UserDirectoryPayload | nul
 }
 
 function rememberUserDirectory(actorId: number, payload: UserDirectoryPayload): void {
-    userDirectoryPayloadCache = payload;
     if (typeof window !== 'undefined' && Number.isFinite(actorId) && actorId > 0) {
         try {
             window.sessionStorage.setItem(
@@ -1247,6 +1246,7 @@ function DepartmentAnalytics({ users, currentFilter, onSelect, onClear }: { user
 const CLOSE_ANIMATION_MS = 360;
 
 function UserDetailsDrawer({
+    canManageAccounts,
     user,
     tab,
     onTabChange,
@@ -1255,6 +1255,7 @@ function UserDetailsDrawer({
     onRequestSuspend,
     onRequestDeactivate,
 }: {
+    canManageAccounts: boolean;
     user: UserRecord;
     tab: WorkspaceTab;
     onTabChange: (t: WorkspaceTab) => void;
@@ -1263,7 +1264,7 @@ function UserDetailsDrawer({
     onRequestSuspend: (userId: string) => void;
     onRequestDeactivate: (userId: string) => void;
 }) {
-    const tabs: WorkspaceTab[] = ['Overview', 'Account & Access', 'Development Profile', 'Activity & Audit'];
+    const tabs: WorkspaceTab[] = canManageAccounts ? ['Overview', 'Account & Access', 'Development Profile', 'Activity & Audit'] : ['Overview', 'Development Profile'];
     const prefersReducedMotion = usePrefersReducedMotion();
     const [isClosing, setIsClosing] = useState(false);
     const closeTimer = useRef<number | null>(null);
@@ -1457,7 +1458,7 @@ function UserDetailsDrawer({
                         </div>
                     )}
 
-                    {tab === 'Account & Access' && (
+                    {canManageAccounts && tab === 'Account & Access' && (
                         <div key="account-access" className="animate-in fade-in duration-200">
                             <h4 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">Account Information</h4>
                             <div className="mb-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1805,7 +1806,7 @@ function UserDetailsDrawer({
                         </div>
                     )}
 
-                    {tab === 'Activity & Audit' && (
+                    {canManageAccounts && tab === 'Activity & Audit' && (
                         <div key="activity-audit" className="animate-in fade-in duration-200">
                             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                                 <div>
@@ -2171,7 +2172,8 @@ function UserManagement() {
     const inertiaPage = usePage();
     const props = inertiaPage.props as typeof inertiaPage.props & UserManagementPageProps;
     const actorId = Number(inertiaPage.props.auth.user.id);
-    const resolvedPayload = props.directoryPayload ?? userDirectoryPayloadCache ?? readPersistedUserDirectory(actorId);
+    const canManageAccounts = inertiaPage.props.auth.user.role === 'admin';
+    const resolvedPayload = props.directoryPayload ?? (canManageAccounts ? readPersistedUserDirectory(actorId) : null);
     const availablePersonnel = resolvedPayload?.availablePersonnel ?? props.availablePersonnel ?? [];
     const currentOperatorName = (inertiaPage.props.auth.user as { name?: string }).name ?? 'Current P&D Operator';
     const [state, setState] = useState<DirectoryState>(() => normalizeDirectoryState(
@@ -2179,10 +2181,10 @@ function UserManagement() {
     ));
     useEffect(() => {
         if (!props.directoryPayload) return;
-        rememberUserDirectory(actorId, props.directoryPayload);
+        if (canManageAccounts) rememberUserDirectory(actorId, props.directoryPayload);
         setState(normalizeDirectoryState(props.directoryPayload.initialUserDirectoryState));
-    }, [actorId, props.directoryPayload]);
-    const [activeMajorTab, setActiveMajorTab] = useHashWorkspace<MajorTab>(USER_MANAGEMENT_WORKSPACES, 'All Users');
+    }, [actorId, canManageAccounts, props.directoryPayload]);
+    const [activeMajorTab, setActiveMajorTab] = useHashWorkspace<MajorTab>(canManageAccounts ? USER_MANAGEMENT_WORKSPACES : HR_DIRECTORY_WORKSPACES, 'All Users');
     
     // Filters
     const [roleFilter, setRoleFilter] = useState<AccessRoleFilter>('All');
@@ -3086,7 +3088,7 @@ function UserManagement() {
                 {activeMajorTab === 'All Users' && (
                     <DataTable
                         title="All Users"
-                        columns={userColumns}
+                        columns={canManageAccounts ? userColumns : userColumns.filter(column => column.key !== 'lastLogin')}
                         data={pagedUsers}
                         rowKey={(user) => user.id}
                         footer={usersFooter}
@@ -3101,7 +3103,8 @@ function UserManagement() {
                                     className="pointer-events-none absolute right-0 top-0 bottom-[53px] z-20 hidden bg-white/35 backdrop-blur-[7px] lg:left-[49%] lg:block animate-in fade-in duration-300"
                                 />
                                 <UserDetailsDrawer
-                                    user={selectedUser}
+                                    canManageAccounts={canManageAccounts}
+                            user={selectedUser}
                                     tab={detailsTab}
                                     onTabChange={setDetailsTab}
                                     onClose={() => setSelectedUserId(null)}
@@ -3116,7 +3119,7 @@ function UserManagement() {
                 {activeMajorTab === 'Incoming Trainees' && (
                     <DataTable
                         title="Incoming Trainees"
-                        columns={incomingColumns}
+                        columns={canManageAccounts ? incomingColumns : incomingColumns.filter(column => column.key !== 'actions')}
                         data={state.incomingRecords}
                         rowKey={(r) => r.id}
                         onRowClick={(record) => { const user = state.users.find((candidate) => candidate.employeeOrTraineeId === record.employeeOrTraineeId); if (user) { setSelectedUserId(user.id); setDetailsTab('Overview'); } }}
@@ -3125,7 +3128,7 @@ function UserManagement() {
                         emptyDescription="There are currently no trainee records awaiting P&D onboarding or account activation."
                     />
                 )}
-                {activeMajorTab === 'Account Issues' && (
+                {canManageAccounts && activeMajorTab === 'Account Issues' && (
                     <DataTable
                         title="Account Issues"
                         columns={issueColumns}
@@ -3139,7 +3142,7 @@ function UserManagement() {
                 )}
 
             </div>
-            {inviteOpen && (
+            {canManageAccounts && inviteOpen && (
                 <InviteUserModal
                     mode={inviteMode}
                     onModeChange={setInviteMode}

@@ -59,7 +59,7 @@ class RecognitionService
             'actor' => [
                 'id' => $actor->id, 'role' => $actor->role->value, 'name' => $actor->name,
                 'personnelKey' => $actor->personnel_key, 'canReview' => $operator,
-                'canManageCategories' => $operator, 'canNominate' => true,
+                'canManageCategories' => $actor->role === UserRole::Admin, 'canNominate' => true,
             ],
             'personnel' => $personnel,
             'categories' => $categories->map(fn (RecognitionCategory $category) => $this->category($category))->values(),
@@ -166,7 +166,7 @@ class RecognitionService
 
     public function decide(User $actor, RecognitionRecord $record, string $decision, ?string $reason): void
     {
-        $this->requireOperator($actor);
+        $this->requireAdmin($actor);
         if (! in_array($decision, ['Recognized', 'Declined'], true)) throw ValidationException::withMessages(['decision' => 'Choose Recognized or Declined.']);
         if ($record->status !== 'Pending Review') throw ValidationException::withMessages(['status' => 'Only Pending Review nominations may be approved or declined.']);
         if ($decision === 'Declined' && trim((string) $reason) === '') throw ValidationException::withMessages(['reason' => 'A decline reason is required.']);
@@ -187,7 +187,7 @@ class RecognitionService
 
     public function revoke(User $actor, RecognitionRecord $record, string $reason): void
     {
-        $this->requireOperator($actor);
+        $this->requireAdmin($actor);
         if ($record->status !== 'Recognized') throw ValidationException::withMessages(['status' => 'Only a published Recognized record may be revoked.']);
         if (trim($reason) === '') throw ValidationException::withMessages(['reason' => 'A revocation reason is required.']);
         DB::transaction(function () use ($actor, $record, $reason): void {
@@ -199,7 +199,7 @@ class RecognitionService
 
     public function saveCategory(User $actor, array $data, ?RecognitionCategory $category = null): RecognitionCategory
     {
-        $this->requireOperator($actor);
+        $this->requireAdmin($actor);
         if ($category && ! ($data['isActive'] ?? true) && $category->records()->where('status', 'Pending Review')->exists()) {
             throw ValidationException::withMessages(['isActive' => 'Resolve pending nominations before deactivating this category.']);
         }
@@ -258,9 +258,9 @@ class RecognitionService
         if (! $this->isOperator($actor) && $record->nominator_id !== $actor->id) throw new AuthorizationException('You may only manage your own Recognition drafts.');
     }
 
-    private function requireOperator(User $actor): void
+    private function requireAdmin(User $actor): void
     {
-        if (! $this->isOperator($actor)) throw new AuthorizationException('Recognition review and governance require Admin or HR access.');
+        if ($actor->role !== UserRole::Admin) throw new AuthorizationException('Only Admin can decide nominations, revoke awards or manage categories.');
     }
 
     private function isOperator(User $actor): bool

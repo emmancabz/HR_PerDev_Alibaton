@@ -210,7 +210,7 @@ class PerformanceWorkflowTest extends TestCase
         ]);
     }
 
-    public function test_configuration_is_available_to_hr_but_not_ordinary_users(): void
+    public function test_configuration_is_restricted_to_admin(): void
     {
         $hr = $this->makePerson('hr-1', 'hr@example.test', UserRole::HR, false);
 
@@ -223,6 +223,10 @@ class PerformanceWorkflowTest extends TestCase
         ];
 
         $this->actingAs($hr)
+            ->putJson('/performance/api/configuration', $payload)
+            ->assertForbidden();
+
+        $this->actingAs($this->admin)
             ->putJson('/performance/api/configuration', $payload)
             ->assertOk();
 

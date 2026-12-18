@@ -50,7 +50,7 @@ class SystemSettingsService
             && $lastMfaVerifiedAt > 0
             && now()->timestamp - $lastMfaVerifiedAt <= $stepUpMinutes * 60;
 
-        $settingAudits = $actor->role === UserRole::User
+        $settingAudits = $actor->role !== UserRole::Admin
             ? collect()
             : SystemSettingAudit::query()->latest('occurred_at')->limit(30)->get();
         $settingAuditActors = $settingAudits->isEmpty()
@@ -75,7 +75,7 @@ class SystemSettingsService
                 'member_since' => $actor->created_at?->toIso8601String(),
             ],
             'can_manage_organization' => $actor->role === UserRole::Admin,
-            'can_manage_reporting' => in_array($actor->role, [UserRole::Admin, UserRole::HR], true),
+            'can_manage_reporting' => $actor->role === UserRole::Admin,
             'sensitive_access' => $sensitiveAccess,
             'sensitive_access_ttl_minutes' => $stepUpMinutes,
             'sensitive_access_remaining_seconds' => [
@@ -90,8 +90,8 @@ class SystemSettingsService
             ],
             'recent_mfa_available' => $recentMfaAvailable,
             'notification_preferences' => $this->notificationPreferences->for($actor),
-            'settings' => $actor->role !== UserRole::User && $sensitiveAccess['organization_reporting'] ? $allSettings : [],
-            'integrations' => $actor->role === UserRole::User ? [] : array_values(config('governance.integrations')),
+            'settings' => $actor->role === UserRole::Admin && $sensitiveAccess['organization_reporting'] ? $allSettings : [],
+            'integrations' => $actor->role !== UserRole::Admin ? [] : array_values(config('governance.integrations')),
             'security' => [
                 'mfa_enabled' => $actor->mfa_enabled_at !== null,
                 'mfa_method' => $actor->mfa_default_method ?: 'Not configured',
@@ -141,9 +141,9 @@ class SystemSettingsService
                 'metadata' => $event->metadata,
                 'occurred_at' => $event->occurred_at?->toIso8601String(),
             ])->all(),
-            'access_matrix' => $actor->role === UserRole::User ? [] : [
-                ['area' => 'Organization settings', 'admin' => 'Manage after re-verification', 'hr' => 'View after re-verification', 'user' => 'No access'],
-                ['area' => 'Reporting defaults', 'admin' => 'Manage after re-verification', 'hr' => 'Manage after re-verification', 'user' => 'No access'],
+            'access_matrix' => $actor->role !== UserRole::Admin ? [] : [
+                ['area' => 'Organization settings', 'admin' => 'Manage after re-verification', 'hr' => 'No access', 'user' => 'No access'],
+                ['area' => 'Reporting defaults', 'admin' => 'Manage after re-verification', 'hr' => 'No access', 'user' => 'No access'],
                 ['area' => 'Notification preferences', 'admin' => 'Own account', 'hr' => 'Own account', 'user' => 'Own account'],
                 ['area' => 'Personal security', 'admin' => 'Own account', 'hr' => 'Own account', 'user' => 'Own account'],
                 ['area' => 'Global security logs', 'admin' => 'Read-only after re-verification', 'hr' => 'No access', 'user' => 'No access'],
@@ -186,7 +186,7 @@ class SystemSettingsService
     {
         $allowed = $actor->role === UserRole::Admin
             ? array_keys(config('governance.settings'))
-            : ($actor->role === UserRole::HR ? ['reporting.default_period_days', 'reporting.filename_prefix'] : []);
+            : [];
         if ($allowed === []) {
             throw new AuthorizationException('You may manage only your own account security.');
         }

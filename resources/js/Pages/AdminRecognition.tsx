@@ -127,6 +127,7 @@ function DetailStat({ icon: Icon, label, value }: { icon: LucideIcon; label: str
 function RecordDetails({
     record,
     busy,
+    canDecide,
     onApprove,
     onDecline,
     onRevoke,
@@ -135,6 +136,7 @@ function RecordDetails({
 }: {
     record: RecognitionRecord;
     busy: boolean;
+    canDecide: boolean;
     onApprove: () => void;
     onDecline: () => void;
     onRevoke: () => void;
@@ -142,7 +144,7 @@ function RecordDetails({
     onCorrect: () => void;
 }) {
     const evidence = evidenceStatus(record.evidence);
-    const actions = record.status === 'Pending Review' ? (
+    const actions = !canDecide && (record.status === 'Pending Review' || record.status === 'Recognized') ? null : record.status === 'Pending Review' ? (
         <><button type="button" className="app-button app-button-danger" onClick={onDecline} disabled={busy}><XCircle className="h-4 w-4" />Decline</button><button type="button" className={primary} onClick={onApprove} disabled={busy}><CheckCircle2 className="h-4 w-4" />Approve Recognition</button></>
     ) : record.status === 'Recognized' ? (
         <button type="button" className="app-button app-button-danger" onClick={onRevoke} disabled={busy}>Revoke Recognition</button>
@@ -354,6 +356,7 @@ export default function AdminRecognition({ initialRecognitionState }: Props) {
     if (!state) return <AuthenticatedLayout header={<h1 className="text-lg font-bold text-slate-950">Social Recognition</h1>}><Head title="Social Recognition" /><div className="app-card p-10 text-center text-sm text-slate-500">{loading ? 'Loading Social Recognition…' : error || 'Recognition state is unavailable.'}</div></AuthenticatedLayout>;
 
     const details = (record: RecognitionRecord) => <RecordDetails
+        canDecide={state.actor.role === 'admin'}
         record={record}
         busy={busyId === record.id}
         onApprove={() => { setExpandedId(null); setModalError(''); setApproveRecord(record); }}
@@ -384,7 +387,7 @@ export default function AdminRecognition({ initialRecognitionState }: Props) {
                 <input aria-label="To date" type="date" value={filters.to} onChange={(event) => setFilters({ ...filters, to: event.target.value })} />
             </HeaderFilters>
             <HeaderActions>
-                {state.actor.canManageCategories && <button type="button" className={button} onClick={() => setShowCategories(true)}><Settings2 className="h-4 w-4" />Manage Categories</button>}
+                {state.actor.role === 'admin' && state.actor.canManageCategories && <button type="button" className={button} onClick={() => setShowCategories(true)}><Settings2 className="h-4 w-4" />Manage Categories</button>}
                 <button type="button" className={primary} onClick={() => setShowNomination(true)}><Plus className="h-4 w-4" />Nominate Employee</button>
             </HeaderActions>
 

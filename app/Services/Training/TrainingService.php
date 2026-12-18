@@ -87,7 +87,7 @@ class TrainingService
                 'id' => $actor->id,
                 'role' => $actor->role->value,
                 'canManage' => $operator,
-                'canFinalize' => in_array($actor->role, [UserRole::Admin, UserRole::HR], true),
+                'canFinalize' => $actor->role === UserRole::Admin,
                 'canFacilitate' => $facilitatedSessionIds->isNotEmpty(),
             ],
             'integration' => [
@@ -408,6 +408,7 @@ class TrainingService
     public function transitionSession(User $actor, TrainingSession $session, string $status, ?string $reason = null): void
     {
         $this->requireOperator($actor);
+        if ($status === 'Completed') $this->requireTrainingFinalizer($actor);
         $transitions = [
             'Draft' => ['Scheduled', 'Cancelled'],
             'Scheduled' => ['Ongoing', 'Cancelled'],
@@ -1653,7 +1654,7 @@ class TrainingService
 
     private function requireTrainingFinalizer(User $actor): void
     {
-        if (! in_array($actor->role, [UserRole::Admin, UserRole::HR], true)) {
+        if ($actor->role !== UserRole::Admin) {
             throw new AuthorizationException('Only authorized Training governance may finalize attendance, completion, or certificates.');
         }
     }

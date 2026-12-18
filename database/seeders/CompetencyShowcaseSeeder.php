@@ -15,8 +15,8 @@ class CompetencyShowcaseSeeder extends Seeder
     public function run(): void
     {
         $this->call(CompetencyFrameworkSeeder::class);
-        $governor = User::query()->activePersonnel()->where('role',UserRole::HR->value)->orderBy('id')->first();
-        if (!$governor) { $this->command?->warn('No canonical HR governor is available; competency showcase was skipped.'); return; }
+        $governor = User::query()->activePersonnel()->where('role',UserRole::Admin->value)->orderBy('id')->first();
+        if (!$governor) { $this->command?->warn('No canonical Admin is available; competency showcase was skipped.'); return; }
         $people = app(CanonicalPersonnelService::class)->active()->values()->all();
         $users = User::query()->activePersonnel()->get()->keyBy('personnel_key');
         $personnel = array_values(array_filter($people,fn ($p)=>$p['accessRole'] === 'User'));

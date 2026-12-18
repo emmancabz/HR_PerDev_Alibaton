@@ -89,7 +89,7 @@ class GlobalSearchController extends Controller
         if (in_array($role, ['admin', 'hr'], true)) {
             $usersRoute = $role === 'admin' ? 'admin.users.index' : 'hr.users.index';
             if (Route::has($usersRoute)) {
-                $add('page:users', 'Navigation', 'Users', 'People & Personnel', 'Personnel directory, incoming trainees, account issues, access and role governance', $this->workspaceHref($usersRoute, 'All Users'));
+                $add('page:users', 'Navigation', $role === 'hr' ? 'Personnel' : 'Users', 'People & Personnel', $role === 'hr' ? 'Personnel directory and incoming trainees' : 'Personnel directory, incoming trainees, account issues, access and role governance', $this->workspaceHref($usersRoute, 'All Users'));
             }
         }
 
@@ -116,10 +116,6 @@ class GlobalSearchController extends Controller
                 'security-activity' => ['Security Activity', 'Settings', 'Sign-ins, failed attempts, session activity and security events'],
                 'organization' => ['Organization & Reporting', 'Settings', 'Organization-wide display, reporting and governance defaults'],
                 'archive' => ['Archive & Retention', 'Settings', 'Archived accounts, retention periods and identity deletion governance'],
-            ];
-        } elseif ($role === 'hr') {
-            $settingsSections += [
-                'organization' => ['Organization & Reporting', 'Settings', 'Organization-wide display and reporting defaults'],
             ];
         }
         $settingsSections += [
@@ -151,7 +147,7 @@ class GlobalSearchController extends Controller
             default => 'user.skills.index',
         };
 
-        if ($operator && SchemaPresence::hasTable('competency_definitions')) {
+        if ($role === 'admin' && SchemaPresence::hasTable('competency_definitions')) {
             $definitions = DB::table('competency_definitions')
                 ->where(function (Builder $builder) use ($pattern): void {
                     $builder->whereRaw("LOWER(COALESCE(id, '')) LIKE ?", [$pattern])
@@ -177,7 +173,7 @@ class GlobalSearchController extends Controller
             }
         }
 
-        if ($operator && SchemaPresence::hasTable('competency_role_profiles')) {
+        if ($role === 'admin' && SchemaPresence::hasTable('competency_role_profiles')) {
             $profiles = DB::table('competency_role_profiles')
                 ->where(function (Builder $builder) use ($pattern): void {
                     $builder->whereRaw("LOWER(COALESCE(id, '')) LIKE ?", [$pattern])
@@ -291,6 +287,7 @@ class GlobalSearchController extends Controller
         $query = DB::table('users')
             ->when($role === 'user', fn (Builder $builder) => $builder->where('id', $actor->id))
             ->when($role === 'hr', fn (Builder $builder) => $builder
+                ->whereIn('role', ['hr', 'user'])->whereNull('archived_at')->whereNull('anonymized_at')
                 ->whereNotNull('personnel_key')
                 ->whereRaw("TRIM(personnel_key) <> ''"))
             ->where(function (Builder $builder) use ($pattern): void {
@@ -556,7 +553,7 @@ class GlobalSearchController extends Controller
                     label: (string) $cycle->name,
                     module: 'Review Governance',
                     description: collect([$cycle->cycle_type, $cycle->status])->filter()->implode(' · '),
-                    href: $this->workspaceHref($performanceRoute, $operator ? 'Review Governance' : null),
+                    href: $this->workspaceHref($performanceRoute, $role === 'admin' ? 'Review Governance' : null),
                 ));
             }
         }
@@ -1287,6 +1284,7 @@ class GlobalSearchController extends Controller
         $results = [];
 
         foreach ($tables as [$label, $module, $family, $workspace, $aliases]) {
+            if ($role === 'hr' && in_array($workspace, ['Account Issues', 'Review Governance', 'Competency Framework'], true)) continue;
             $haystack = mb_strtolower(
                 $label.' '.$module.' '.$aliases
             );
