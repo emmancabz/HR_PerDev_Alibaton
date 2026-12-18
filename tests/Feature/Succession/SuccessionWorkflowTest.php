@@ -61,6 +61,15 @@ class SuccessionWorkflowTest extends TestCase
         $this->succession->transitionPosition($this->hr, $position, 'Active');
     }
 
+    public function test_hr_can_prepare_but_cannot_finalize_readiness(): void
+    {
+        [, $nomination] = $this->nomination();
+        $this->succession->transitionCandidate($this->hr, $nomination, 'Under Review');
+        $draft = $this->succession->createAssessment($this->hr, $nomination->fresh(), $this->assessmentPayload());
+        $this->expectException(AuthorizationException::class);
+        $this->succession->finalizeAssessment($this->hr, $draft);
+    }
+
     public function test_admin_finalizes_hr_review_without_automatic_promotion(): void
     {
         [, $nomination] = $this->nomination();

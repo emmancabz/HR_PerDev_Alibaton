@@ -16,7 +16,7 @@ function runCompetencyDomainScenarios(string $root): array
         ['id'=>'user-4','fullName'=>'Celso Ramirez','position'=>'HR Business Partner','department'=>'Human Resources','personType'=>'Employee','employmentStatus'=>'Employee','accessRole'=>'HR','evaluatorCapable'=>true],
     ];
     $hr = ['databaseId'=>4,'personnelKey'=>'user-4','name'=>'Celso Ramirez','role'=>'hr'];
-        $admin = array_replace($hr, ['role'=>'admin']);
+    $admin = array_replace($hr, ['role'=>'admin']);
     $manager = ['databaseId'=>11,'personnelKey'=>'user-gen-11','name'=>'Valeria Herrera','role'=>'user'];
     $subject = ['databaseId'=>5,'personnelKey'=>'user-5','name'=>'Nina Soriano','role'=>'user'];
     $checks = [];
@@ -33,6 +33,7 @@ function runCompetencyDomainScenarios(string $root): array
     $assert($rows[0]['requirements'][0]['currentLevel'] === null && $rows[0]['requirements'][0]['gap'] === null,'Not Assessed is null, never zero or an invented gap');
     $cycle = ['id'=>'cycle-test','name'=>'September review','type'=>'Periodic Assessment','startDate'=>'2026-09-01','endDate'=>'2026-09-30','appliesTo'=>'Both','departments'=>[],'positions'=>[],'roleProfileIds'=>[$personProfile['id']],'assignmentMethod'=>'Reporting Relationship','roleBasedAssessorScope'=>null,'roleBasedAssessorPositions'=>[],'requireSelfAssessment'=>false,'requireSupportingEvidence'=>true,'requireHrValidation'=>true,'requireAcknowledgment'=>true,'dueDaysAfterAssignment'=>20,'reassessmentRule'=>'Reassess validated gaps','autoAssign'=>true,'status'=>'Scheduled'];
     $reject(fn ()=>$domain->apply($state,[['collection'=>'cycles','record'=>$cycle]],$subject,$people,$now),'User cannot govern cycles',403);
+    $reject(fn ()=>$domain->apply($state,[['collection'=>'cycles','record'=>$cycle]],$hr,$people,$now),'HR cannot govern cycles',403);
     $change('cycles',$cycle,$admin);
     $cycle = CompetencyDomain::find($state['cycles'],'cycle-test'); $cycle['status'] = 'Active'; $change('cycles',$cycle,$admin);
     $assignment = ['id'=>'assessment-test','personId'=>'user-5','cycleId'=>'cycle-test','roleProfileId'=>$personProfile['id'],'assessorId'=>'user-gen-11','dueDate'=>'2026-09-30','status'=>'Pending','scope'=>'Full Role Profile','targetCompetencyIds'=>array_column($personProfile['requirements'],'competencyId'),'sourceRecommendationIds'=>[]];
@@ -62,7 +63,7 @@ function runCompetencyDomainScenarios(string $root): array
     $a['status'] = 'Pending Validation'; $change('assessments',$a,$manager);
     $assert(CompetencyProjection::latest($state,'user-5',$a['ratings'][0]['competencyId']) === null,'Submitted results remain unofficial');
     $a = CompetencyDomain::find($state['assessments'],'assessment-test'); $a['status'] = 'Finalized'; $a['hrValidationNotes'] = 'Validated against the required behaviors and reviewed evidence.';
-        $reject(fn ()=>$domain->apply($state,[['collection'=>'assessments','record'=>$a]],$hr,$people,$now),'HR cannot finalize assessments',403);
+    $reject(fn ()=>$domain->apply($state,[['collection'=>'assessments','record'=>$a]],$hr,$people,$now),'HR cannot finalize assessments',403);
     $change('assessments',$a,$admin);
     $final = CompetencyDomain::find($state['assessments'],'assessment-test');
     $rows = $projection->people($state,$people,'2026-09-08');
