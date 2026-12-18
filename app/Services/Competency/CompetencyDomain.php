@@ -94,8 +94,8 @@ class CompetencyDomain
             $seen[$collection][$id] = true;
             $old = self::find($state[$collection], $id);
             if (!in_array($collection, ['assessments','acknowledgmentEvents'], true)) {
-                    $this->check($actor['role'] === 'admin' || ($collection === 'recommendations' && self::governor($actor)), 'This action requires administrator access.', 403);
-                }
+                $this->check($actor['role'] === 'admin' || ($collection === 'recommendations' && self::governor($actor)), 'This action requires administrator access.', 403);
+            }
             $record = match ($collection) {
                 'competencies', 'roleProfiles' => $this->framework($collection, $input, $old, $state, $people, $actor, $now),
                 'cycles' => $this->cycle($input, $old, $state, $actor, $now),

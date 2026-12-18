@@ -855,9 +855,9 @@ function EvaluationDetailsModal({
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-extrabold text-slate-900">Awaiting Calibration</p>
                     <p className="mt-1 text-[11px] leading-5 text-slate-600">
-                      {isLeadership360
-                        ? "Required 360° feedback coverage is complete and the system has consolidated the multi-source leadership result. Opening this submitted record starts the Admin/HR calibration review automatically; contributor identities remain protected and the record is not finalized until an authorized decision is made."
-                        : "The evaluator has submitted the formal review. Opening the record starts the Admin/HR calibration review automatically. The submitted rating remains unchanged until you either return the review for revision or approve and finalize it."}
+                      {!canManage ? "This review is awaiting calibration by an administrator." : isLeadership360
+                        ? "Required 360° feedback coverage is complete and the system has consolidated the multi-source leadership result. Opening this submitted record starts the Admin calibration review automatically; contributor identities remain protected and the record is not finalized until an authorized decision is made."
+                        : "The evaluator has submitted the formal review. Opening the record starts the Admin calibration review automatically. The submitted rating remains unchanged until you either return the review for revision or approve and finalize it."}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2 text-[10px] font-semibold">
                       <span className="rounded-full border border-amber-200 bg-white px-2.5 py-1 text-slate-700">
@@ -872,7 +872,7 @@ function EvaluationDetailsModal({
               </div>
             </div>
           )}
-          {workflowState === "Calibration In Review" && (
+          {canManage && workflowState === "Calibration In Review" && (
             <div>
               <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Calibration Review
@@ -3369,7 +3369,7 @@ export default function PerformanceManagement({
         hrOutcomeNote: pipOutcomeNote.trim(),
       });
       setPipGovernanceMode(null);
-      setPhase4Message("PIP closed with a recorded HR/Admin outcome and audit history.");
+      setPhase4Message("PIP closed with a recorded Admin outcome and audit history.");
     } catch (error) {
       setPhase4Message(
         error instanceof Error
@@ -5654,7 +5654,7 @@ export default function PerformanceManagement({
                         ) : !selectedPipCheckInsComplete ? (
                           <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
                             <p className="text-[10px] font-bold text-amber-800">Outcome review is due, but required check-ins are incomplete.</p>
-                            <p className="mt-1 text-[10px] leading-4 text-amber-700">The PIP owner must complete the remaining check-in records before Admin/HR can close or extend the plan.</p>
+                            <p className="mt-1 text-[10px] leading-4 text-amber-700">The PIP owner must complete the remaining check-in records before Admin can close or extend the plan.</p>
                           </div>
                         ) : (
                           <div className="mt-4 space-y-3">

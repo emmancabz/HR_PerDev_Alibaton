@@ -332,7 +332,8 @@ class CompetencyPersistenceTest extends TestCase
         $draft = $this->service()->rawState()['competencies'][0]; $draft['id']='http-draft'; $draft['status']='Draft'; $draft['draftSourceId']=null;
         $this->postJson('/competency/api/changes',['revision'=>$revision,'changes'=>[['collection'=>'competencies','record'=>$draft]]])->assertForbidden();
         $this->actingAs($this->user())->postJson('/competency/api/changes',['revision'=>$revision,'changes'=>[['collection'=>'arbitrary','record'=>$draft]]])->assertUnprocessable();
-        $saved = $this->postJson('/competency/api/changes',['revision'=>$revision,'changes'=>[['collection'=>'competencies','record'=>$draft]]]);
+        $this->postJson('/competency/api/changes',['revision'=>$revision,'changes'=>[['collection'=>'competencies','record'=>$draft]]])->assertForbidden();
+        $saved = $this->actingAs($this->user('user-1'))->postJson('/competency/api/changes',['revision'=>$revision,'changes'=>[['collection'=>'competencies','record'=>$draft]]]);
         $this->assertSame(200,$saved->status(),$saved->getContent());
         $saved->assertJsonPath('revision',$revision+1);
         $this->getJson('/competency/api/state')->assertOk()->assertJsonPath('revision',$revision+1);

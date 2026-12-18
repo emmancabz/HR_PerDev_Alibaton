@@ -583,7 +583,7 @@ export default function HRDashboard({ userName = 'HR Personnel', dashboard }: Pr
                                 <div className="flex min-h-[300px] flex-col items-center justify-center px-6 py-10 text-center">
                                     <CheckCircle2 className="h-9 w-9 text-emerald-500" />
                                     <p className="mt-3 text-sm font-bold text-slate-900">No governance actions waiting</p>
-                                    <p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">Reviews, validation, training, succession, recognition, learning, and security items will appear here when action is required.</p>
+                                    <p className="mt-1 max-w-xs text-xs leading-5 text-slate-500">Performance, competency, training, succession, recognition and learning items will appear here when action is required.</p>
                                 </div>
                             )}
                         </div>
