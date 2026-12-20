@@ -280,7 +280,7 @@ function NominationModal({ state, position, onClose, onSaved }: { state: Success
     );
 }
 
-function ReviewModal({ row, onClose, onSaved }: { row: CandidateRow; onClose: () => void; onSaved: () => Promise<void> }) {
+function ReviewModal({ canFinalize, row, onClose, onSaved }: { canFinalize: boolean; row: CandidateRow; onClose: () => void; onSaved: () => Promise<void> }) {
     const draft = draftAssessment(row.candidate);
     const base = draft ?? latestFinalized(row.candidate);
     const [band, setBand] = useState<ReadinessBand>(base?.readinessBand ?? "Developing");
@@ -312,7 +312,7 @@ function ReviewModal({ row, onClose, onSaved }: { row: CandidateRow; onClose: ()
                 assessmentId = String(response.data?.data?.assessmentId ?? "");
             }
             if (!assessmentId) throw new Error("Readiness assessment could not be created.");
-            await successionClient.finalizeAssessment(assessmentId);
+            if (canFinalize) await successionClient.finalizeAssessment(assessmentId);
             await onSaved();
             onClose();
         } catch (cause) {
@@ -325,13 +325,13 @@ function ReviewModal({ row, onClose, onSaved }: { row: CandidateRow; onClose: ()
     return (
         <AppModal
             show
-            title="Finalize Readiness Review"
+            title={canFinalize ? "Finalize Readiness Review" : "Prepare Readiness Review"}
             description={`${row.candidate.person.name} · ${row.position.positionTitle}. The final record snapshots current governed evidence and remains immutable.`}
             onClose={onClose}
             maxWidth="2xl"
             footer={<>
                 <button type="button" className={secondaryButtonClass} onClick={onClose}>Cancel</button>
-                <button type="button" className={primaryButtonClass} disabled={busy || !summary.trim()} onClick={() => void submit()}>{busy ? "Finalizing…" : "Finalize Review"}</button>
+                <button type="button" className={primaryButtonClass} disabled={busy || !summary.trim()} onClick={() => void submit()}>{busy ? "Saving…" : canFinalize ? "Finalize Review" : "Save Draft"}</button>
             </>}
         >
             {error ? <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">{error}</div> : null}
@@ -524,6 +524,7 @@ export default function AdminSuccession({ initialSuccessionState }: Props) {
         workspaceCandidatePreset.current = null;
     }, [workspace]);
 
+    const canFinalize = state?.actor.role === "admin" && state.actor.canFinalize;
     const positions = state?.positions ?? [];
     const activePositions = positions.filter((position) => position.status === "Active");
     const candidates = useMemo<CandidateRow[]>(() => positions.flatMap((position) => position.candidates.map((candidate) => {
@@ -642,10 +643,10 @@ export default function AdminSuccession({ initialSuccessionState }: Props) {
                     <p className="mt-1 text-xs text-slate-500">{position.department} · {position.incumbent ? `${position.incumbent.name} (${position.incumbent.employeeId})` : "Vacant"}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                    {position.status === "Draft" ? <button type="button" className={primaryButtonClass} onClick={() => void perform(() => successionClient.transitionPosition(position.id, "Active"), "Critical position activated.")}><CheckCircle2 className="h-4 w-4" />Activate</button> : null}
+                    {canFinalize && position.status === "Draft" ? <button type="button" className={primaryButtonClass} onClick={() => void perform(() => successionClient.transitionPosition(position.id, "Active"), "Critical position activated.")}><CheckCircle2 className="h-4 w-4" />Activate</button> : null}
                     {position.status === "Active" ? <>
                         <button type="button" className={secondaryButtonClass} onClick={() => { setExpandedPosition(null); setNominatePosition(position); }}><UserPlus className="h-4 w-4" />Review Talent Pool</button>
-                        <button type="button" className={secondaryButtonClass} onClick={() => setReasonAction({ title: "Archive Critical Position", description: `${position.positionTitle} will leave the active succession register. Existing history remains auditable.`, confirmLabel: "Archive Position", danger: true, run: async (reason) => { await successionClient.transitionPosition(position.id, "Archived", reason); await reload(); setNotice("Critical position archived."); } })}>Archive</button>
+                        {canFinalize && (<button type="button" className={secondaryButtonClass} onClick={() => setReasonAction({ title: "Archive Critical Position", description: `${position.positionTitle} will leave the active succession register. Existing history remains auditable.`, confirmLabel: "Archive Position", danger: true, run: async (reason) => { await successionClient.transitionPosition(position.id, "Archived", reason); await reload(); setNotice("Critical position archived."); } })}>Archive</button>)}
                     </> : null}
                 </div>
             </div>
@@ -680,14 +681,14 @@ export default function AdminSuccession({ initialSuccessionState }: Props) {
                             <div className="flex flex-wrap items-start justify-between gap-3">
                                 <div><p className="text-xs font-extrabold text-slate-900">{candidate.person.name}</p><p className="mt-0.5 text-[11px] text-slate-500">{candidate.person.employeeId} · {candidate.person.position}</p><div className="mt-2 flex flex-wrap gap-1.5"><Pill value={candidate.status} /><Pill value={latestReadiness(candidate)} tone={readinessTone(latestReadiness(candidate))} />{draft ? <Pill value={`Draft review v${draft.version}`} /> : null}</div></div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                    {candidate.status === "Proposed" || candidate.status === "Under Review" || draft ? <button type="button" className={primaryButtonClass} onClick={() => { setExpandedPosition(null); setExpandedCandidate(null); setReviewRow(row); }}><ClipboardCheck className="h-4 w-4" />{draft ? "Finalize Draft" : "Review Readiness"}</button> : null}
-                                    {candidate.status === "Under Review" && finalized ? <button type="button" className={secondaryButtonClass} onClick={() => setReasonAction({ title: "Accept into Succession Pipeline", description: `${candidate.person.name} has a finalized readiness review. Acceptance records governed pipeline inclusion only.`, confirmLabel: "Accept Candidate", run: async (reason) => { await successionClient.transitionCandidate(candidate.id, "Accepted", reason); await reload(); setNotice("Candidate accepted into the succession pipeline."); } })}><UserCheck className="h-4 w-4" />Accept</button> : null}
-                                    {candidate.status === "Accepted" && finalized ? <button type="button" className={secondaryButtonClass} onClick={() => setReasonAction({ title: "Start Reassessment", description: `Create a new draft version from ${candidate.person.name}'s latest finalized readiness record.`, confirmLabel: "Create Reassessment", run: async (reason) => { await successionClient.reopenAssessment(finalized.id, reason); await reload(); setNotice("New readiness reassessment draft created."); } })}><RotateCcw className="h-4 w-4" />Reassess</button> : null}
-                                    {candidate.status === "Accepted" && finalized && latestReadiness(candidate) !== "Ready Now" && !candidate.plans.some((plan) => plan.status === "Active") ? <button type="button" className={primaryButtonClass} onClick={() => { setExpandedPosition(null); setExpandedCandidate(null); setPlanRow(row); }}><Target className="h-4 w-4" />Development Plan</button> : null}
+                                    {candidate.status === "Proposed" || candidate.status === "Under Review" || draft ? <button type="button" className={primaryButtonClass} onClick={() => { setExpandedPosition(null); setExpandedCandidate(null); setReviewRow(row); }}><ClipboardCheck className="h-4 w-4" />{draft ? (canFinalize ? "Finalize Draft" : "Edit Draft") : "Review Readiness"}</button> : null}
+                                    {canFinalize && candidate.status === "Under Review" && finalized ? <button type="button" className={secondaryButtonClass} onClick={() => setReasonAction({ title: "Accept into Succession Pipeline", description: `${candidate.person.name} has a finalized readiness review. Acceptance records governed pipeline inclusion only.`, confirmLabel: "Accept Candidate", run: async (reason) => { await successionClient.transitionCandidate(candidate.id, "Accepted", reason); await reload(); setNotice("Candidate accepted into the succession pipeline."); } })}><UserCheck className="h-4 w-4" />Accept</button> : null}
+                                    {canFinalize && candidate.status === "Accepted" && finalized ? <button type="button" className={secondaryButtonClass} onClick={() => setReasonAction({ title: "Start Reassessment", description: `Create a new draft version from ${candidate.person.name}'s latest finalized readiness record.`, confirmLabel: "Create Reassessment", run: async (reason) => { await successionClient.reopenAssessment(finalized.id, reason); await reload(); setNotice("New readiness reassessment draft created."); } })}><RotateCcw className="h-4 w-4" />Reassess</button> : null}
+                                    {canFinalize && candidate.status === "Accepted" && finalized && latestReadiness(candidate) !== "Ready Now" && !candidate.plans.some((plan) => plan.status === "Active") ? <button type="button" className={primaryButtonClass} onClick={() => { setExpandedPosition(null); setExpandedCandidate(null); setPlanRow(row); }}><Target className="h-4 w-4" />Development Plan</button> : null}
                                 </div>
                             </div>
                             {candidate.rationale ? <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-5 text-slate-600"><span className="font-bold text-slate-700">Review rationale:</span> {candidate.rationale}</p> : null}
-                            {candidate.plans.length ? <div className="mt-3 space-y-2">{candidate.plans.map((plan) => <div key={plan.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-bold text-slate-800">{plan.title}</p><p className="text-[10px] text-slate-500">Owner: {plan.owner ?? "Unassigned"} · Target {formatDate(plan.targetDate)}</p></div><Pill value={plan.status} /></div>{plan.actions.length ? <div className="mt-2 space-y-1.5">{plan.actions.map((action) => <div key={action.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-white px-2.5 py-2 text-[11px]"><div><span className="font-bold text-slate-700">{action.title}</span><span className="ml-2 text-slate-400">{action.actionType} · {action.dueOn ? formatDate(action.dueOn) : "No due date"}</span></div><div className="flex items-center gap-1.5"><Pill value={action.status} />{plan.status === "Active" && action.status === "Planned" ? <button type="button" className="text-[10px] font-bold text-amber-700" onClick={() => void markAction(plan, action, "In Progress")}>Start</button> : null}{plan.status === "Active" && action.status !== "Completed" && action.status !== "Cancelled" ? <button type="button" className="text-[10px] font-bold text-emerald-700" onClick={() => void markAction(plan, action, "Completed")}>Complete</button> : null}</div></div>)}</div> : null}{plan.status === "Active" && plan.actions.length > 0 && plan.actions.every((action) => action.status === "Completed") ? <div className="mt-2 flex justify-end"><button type="button" className={secondaryButtonClass} onClick={() => void perform(() => successionClient.transitionPlan(plan.id, "Completed", "All governed development actions completed."), "Development plan completed.")}>Complete Plan</button></div> : null}</div>)}</div> : null}
+                            {candidate.plans.length ? <div className="mt-3 space-y-2">{candidate.plans.map((plan) => <div key={plan.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-bold text-slate-800">{plan.title}</p><p className="text-[10px] text-slate-500">Owner: {plan.owner ?? "Unassigned"} · Target {formatDate(plan.targetDate)}</p></div><Pill value={plan.status} /></div>{plan.actions.length ? <div className="mt-2 space-y-1.5">{plan.actions.map((action) => <div key={action.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-white px-2.5 py-2 text-[11px]"><div><span className="font-bold text-slate-700">{action.title}</span><span className="ml-2 text-slate-400">{action.actionType} · {action.dueOn ? formatDate(action.dueOn) : "No due date"}</span></div><div className="flex items-center gap-1.5"><Pill value={action.status} />{plan.status === "Active" && action.status === "Planned" ? <button type="button" className="text-[10px] font-bold text-amber-700" onClick={() => void markAction(plan, action, "In Progress")}>Start</button> : null}{plan.status === "Active" && action.status !== "Completed" && action.status !== "Cancelled" ? <button type="button" className="text-[10px] font-bold text-emerald-700" onClick={() => void markAction(plan, action, "Completed")}>Complete</button> : null}</div></div>)}</div> : null}{canFinalize && plan.status === "Active" && plan.actions.length > 0 && plan.actions.every((action) => action.status === "Completed") ? <div className="mt-2 flex justify-end"><button type="button" className={secondaryButtonClass} onClick={() => void perform(() => successionClient.transitionPlan(plan.id, "Completed", "All governed development actions completed."), "Development plan completed.")}>Complete Plan</button></div> : null}</div>)}</div> : null}
                         </div>;
                     }) : <div className="p-6 text-center text-xs text-slate-400">No employee is currently in review for this position.</div>}
                 </div>
@@ -705,10 +706,10 @@ export default function AdminSuccession({ initialSuccessionState }: Props) {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div><h4 className="text-sm font-extrabold text-slate-950">{candidate.person.name}</h4><p className="mt-1 text-xs text-slate-500">{candidate.person.position} · reviewed for {position.positionTitle}</p><div className="mt-2 flex flex-wrap gap-1.5"><Pill value={candidate.status} /><Pill value={latestReadiness(candidate)} tone={readinessTone(latestReadiness(candidate))} /></div></div>
                     <div className="flex flex-wrap items-center gap-2">
-                        {candidate.status === "Proposed" || candidate.status === "Under Review" || draft ? <button type="button" className={primaryButtonClass} onClick={() => { setExpandedPosition(null); setExpandedCandidate(null); setReviewRow(row); }}><ClipboardCheck className="h-4 w-4" />{draft ? "Finalize Draft" : "Review Readiness"}</button> : null}
-                        {candidate.status === "Under Review" && finalized ? <button type="button" className={secondaryButtonClass} onClick={() => setReasonAction({ title: "Accept into Succession Pipeline", description: `${candidate.person.name} has a finalized readiness review. Acceptance does not alter the employee's job record.`, confirmLabel: "Accept Candidate", run: async (reason) => { await successionClient.transitionCandidate(candidate.id, "Accepted", reason); await reload(); setNotice("Candidate accepted into the succession pipeline."); } })}>Accept</button> : null}
-                        {["Proposed", "Under Review"].includes(candidate.status) ? <button type="button" className={secondaryButtonClass} onClick={() => setReasonAction({ title: "Decline Successor Review", description: `Close ${candidate.person.name}'s current review record for ${position.positionTitle}.`, confirmLabel: "Decline", danger: true, run: async (reason) => { await successionClient.transitionCandidate(candidate.id, "Declined", reason); await reload(); setNotice("Successor review declined."); } })}>Decline</button> : null}
-                        {candidate.status === "Accepted" && finalized && latestReadiness(candidate) !== "Ready Now" && !candidate.plans.some((plan) => plan.status === "Active") ? <button type="button" className={primaryButtonClass} onClick={() => { setExpandedPosition(null); setExpandedCandidate(null); setPlanRow(row); }}><Target className="h-4 w-4" />Create Development Plan</button> : null}
+                        {candidate.status === "Proposed" || candidate.status === "Under Review" || draft ? <button type="button" className={primaryButtonClass} onClick={() => { setExpandedPosition(null); setExpandedCandidate(null); setReviewRow(row); }}><ClipboardCheck className="h-4 w-4" />{draft ? (canFinalize ? "Finalize Draft" : "Edit Draft") : "Review Readiness"}</button> : null}
+                        {canFinalize && candidate.status === "Under Review" && finalized ? <button type="button" className={secondaryButtonClass} onClick={() => setReasonAction({ title: "Accept into Succession Pipeline", description: `${candidate.person.name} has a finalized readiness review. Acceptance does not alter the employee's job record.`, confirmLabel: "Accept Candidate", run: async (reason) => { await successionClient.transitionCandidate(candidate.id, "Accepted", reason); await reload(); setNotice("Candidate accepted into the succession pipeline."); } })}>Accept</button> : null}
+                        {canFinalize && ["Proposed", "Under Review"].includes(candidate.status) ? <button type="button" className={secondaryButtonClass} onClick={() => setReasonAction({ title: "Decline Successor Review", description: `Close ${candidate.person.name}'s current review record for ${position.positionTitle}.`, confirmLabel: "Decline", danger: true, run: async (reason) => { await successionClient.transitionCandidate(candidate.id, "Declined", reason); await reload(); setNotice("Successor review declined."); } })}>Decline</button> : null}
+                        {canFinalize && candidate.status === "Accepted" && finalized && latestReadiness(candidate) !== "Ready Now" && !candidate.plans.some((plan) => plan.status === "Active") ? <button type="button" className={primaryButtonClass} onClick={() => { setExpandedPosition(null); setExpandedCandidate(null); setPlanRow(row); }}><Target className="h-4 w-4" />Create Development Plan</button> : null}
                     </div>
                 </div>
 
@@ -751,7 +752,7 @@ export default function AdminSuccession({ initialSuccessionState }: Props) {
                 {workspace === "Readiness Reviews" ? <SystemSelect aria-label="Review status" value={candidateFilter} onChange={(event) => setCandidateFilter(event.target.value as CandidateFilter)}><option value="all">All Reviews</option><option value="needs-review">Needs Review</option><option value="decision-pending">Decision Pending</option><option value="accepted">Accepted Pipeline</option><option value="development">Development Required</option></SystemSelect> : null}
             </HeaderFilters>
 
-            {workspace === "Succession Register" ? <HeaderActions><button type="button" className={primaryButtonClass} onClick={() => setShowPositionModal(true)}><Plus className="h-4 w-4" />Add Critical Position</button></HeaderActions> : null}
+            {canFinalize && workspace === "Succession Register" ? <HeaderActions><button type="button" className={primaryButtonClass} onClick={() => setShowPositionModal(true)}><Plus className="h-4 w-4" />Add Critical Position</button></HeaderActions> : null}
 
             {selectedPosition ? <AppModal
                 show
@@ -775,7 +776,7 @@ export default function AdminSuccession({ initialSuccessionState }: Props) {
 
             {showPositionModal ? <PositionModal state={state} onClose={() => setShowPositionModal(false)} onSaved={reload} /> : null}
             {nominatePosition ? <NominationModal state={state} position={nominatePosition} onClose={() => setNominatePosition(null)} onSaved={reload} /> : null}
-            {reviewRow ? <ReviewModal row={reviewRow} onClose={() => setReviewRow(null)} onSaved={reload} /> : null}
+            {reviewRow ? <ReviewModal canFinalize={canFinalize} row={reviewRow} onClose={() => setReviewRow(null)} onSaved={reload} /> : null}
             {planRow ? <DevelopmentPlanModal state={state} row={planRow} onClose={() => setPlanRow(null)} onSaved={reload} /> : null}
             {reasonAction ? <ReasonModal title={reasonAction.title} description={reasonAction.description} confirmLabel={reasonAction.confirmLabel} danger={reasonAction.danger} onClose={() => setReasonAction(null)} onConfirm={reasonAction.run} /> : null}
 

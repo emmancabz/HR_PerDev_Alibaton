@@ -827,17 +827,16 @@ const adminNavItems: NavItem[] = [
 const hrNavItems: NavItem[] = [
     { label: 'Dashboard', icon: LayoutGrid, routeName: 'hr.dashboard' },
     {
-        label: 'Users',
+        label: 'Personnel',
         icon: Users,
         routeName: 'hr.users.index',
         children: [
-            { label: 'All Users', workspace: 'All Users' },
+            { label: 'All Personnel', workspace: 'All Users' },
             { label: 'Incoming Trainees', workspace: 'Incoming Trainees' },
-            { label: 'Account Issues', workspace: 'Account Issues' },
         ],
     },
-    { label: 'Performance', icon: TrendingUp, routeName: 'hr.performance.index', children: performanceChildren },
-    { label: 'Competency', icon: Settings2, routeName: 'hr.competency.index', children: competencyChildren },
+    { label: 'Performance', icon: TrendingUp, routeName: 'hr.performance.index', children: performanceChildren.filter(item => item.workspace !== 'Review Governance') },
+    { label: 'Competency', icon: Settings2, routeName: 'hr.competency.index', children: competencyChildren.filter(item => item.workspace !== 'Competency Framework') },
     { label: 'Learning', icon: GraduationCap, routeName: 'hr.learning.index', children: learningChildren },
     {
         label: 'Training',

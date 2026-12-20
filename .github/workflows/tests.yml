@@ -13,37 +13,155 @@ permissions:
   contents: read
 
 jobs:
+  frontend:
+    name: Frontend build and module tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact revision without submodule recursion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' -c submodule.recurse=false fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git -c submodule.recurse=false checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Install frontend dependencies
+        run: npm ci --ignore-scripts
+      - name: TypeScript check and production build
+        run: npm run build
+      - name: Module regression tests
+        run: |
+          set -euo pipefail
+          for module in performance competency learning training succession recognition; do
+            npm run "test:$module"
+          done
+
   tests:
     runs-on: ubuntu-latest
 
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         php: [8.3, 8.4, 8.5]
 
     name: PHP ${{ matrix.php }}
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: testing
+          POSTGRES_USER: test_runner
+          POSTGRES_PASSWORD: ci-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test_runner -d testing"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      APP_ENV: testing
+      APP_URL: http://localhost
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_DATABASE: testing
+      DB_USERNAME: test_runner
+      DB_PASSWORD: ci-test-only
+      DB_URL: ''
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: '6379'
+      MICROSERVICES_ENABLED: 'false'
+      SERVICE_ROLE: gateway
+      PERFORMANCE_REVIEW_DEMO_DATE: ''
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: Checkout exact revision without submodule recursion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' -c submodule.recurse=false fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git -c submodule.recurse=false checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Setup PHP
         uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, pdo_pgsql, redis
           coverage: none
+
+      - name: Create isolated test environment
+        run: |
+          set -euo pipefail
+          printf 'APP_NAME="PND CI Test"\n' > .env
+          cp .env .env.testing
+          KEY="base64:$(openssl rand -base64 32)"
+          SECRET="$(openssl rand -hex 32)"
+          echo "::add-mask::$KEY"
+          echo "::add-mask::$SECRET"
+          printf 'APP_KEY=%s\nMICROSERVICES_SHARED_SECRET=%s\n' "$KEY" "$SECRET" >> "$GITHUB_ENV"
+
+      # The deployment lock uses Symfony 8. Test the PHP 8.3 constraint
+      # with compatible packages in this disposable runner only.
+      - name: Resolve PHP 8.3 compatibility dependencies
+        if: matrix.php == '8.3'
+        run: composer update --minimal-changes --no-install --no-scripts --no-plugins --no-interaction --no-progress
 
       - name: Install Composer dependencies
         run: composer install --prefer-dist --no-interaction --no-progress
 
-      - name: Copy environment file
-        run: cp .env.example .env
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
 
-      - name: Generate app key
-        run: php artisan key:generate
+      - name: Build frontend assets for feature tests
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Verify isolated test database
+        run: |
+          php -r '
+          require "vendor/autoload.php";
+          $app = require "bootstrap/app.php";
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $db = Illuminate\Support\Facades\DB::connection();
+          if (!$app->environment("testing")
+              || $db->getDriverName() !== "pgsql"
+              || $db->getConfig("host") !== "127.0.0.1"
+              || $db->getDatabaseName() !== "testing"
+              || $db->selectOne("SELECT current_database() AS db")->db !== "testing"
+              || config("microservices.enabled")
+              || config("cache.default") !== "array") {
+              exit(1);
+          }
+          echo "ISOLATED DATABASE VERIFIED".PHP_EOL;
+          '
 
       - name: Execute tests
-        run: php artisan test
+        run: php artisan test --colors=never

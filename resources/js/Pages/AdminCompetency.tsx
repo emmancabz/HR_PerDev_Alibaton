@@ -138,6 +138,7 @@ const WORKSPACE_TABS: { label: WorkspaceTab; icon: LucideIcon }[] = [
 const COMPETENCY_WORKSPACES = WORKSPACE_TABS.map(
     (tab) => tab.label,
 ) as WorkspaceTab[];
+const HR_COMPETENCY_WORKSPACES = COMPETENCY_WORKSPACES.filter(tab => tab !== "Competency Framework");
 
 type DetailSelection =
     | { kind: "competency"; id: string }
@@ -216,14 +217,10 @@ export default function AdminCompetency() {
     );
     const actorId = authUser.personnel_key ?? actor?.id ?? "";
     const actorName = actor?.fullName ?? authUser.name ?? "Current Admin User";
-    const canValidate =
-        actor?.accessRole === "Admin" ||
-        actor?.accessRole === "HR" ||
-        authUser.role === "admin" ||
-        authUser.role === "hr";
+    const canValidate = authUser.role === "admin";
 
     const [workspaceTab, setWorkspaceTab] = useHashWorkspace<WorkspaceTab>(
-        COMPETENCY_WORKSPACES,
+        canValidate ? COMPETENCY_WORKSPACES : HR_COMPETENCY_WORKSPACES,
         "Overview",
     );
     const [workspaceFocus, setWorkspaceFocus] = useState("");
@@ -331,6 +328,7 @@ export default function AdminCompetency() {
     }
 
     function navigate(tab: WorkspaceTab, focus = "") {
+    if (!canValidate && tab === "Competency Framework") return;
         setWorkspaceTab(tab);
         setWorkspaceFocus(focus);
         setAssessmentDetailContext("workspace");
@@ -1447,8 +1445,8 @@ export default function AdminCompetency() {
         openConfirm({
             title: "Submit competency assessment",
             description: assessmentRequiresGovernanceValidation(assessment, cycle)
-                ? "This assessment requires Admin/HR validation before finalization. Critical competencies always require governance validation even when the cycle toggle is off."
-                : "This non-critical assessment can finalize on valid authorized submission because the cycle does not require HR validation.",
+                ? "This assessment requires Admin validation before finalization. Critical competencies always require governance validation even when the cycle toggle is off."
+                : "This non-critical assessment can finalize on valid authorized submission because the cycle does not require Admin validation.",
             label: "Submit Assessment",
             tone: "primary",
             execute: () => {
@@ -1499,7 +1497,7 @@ export default function AdminCompetency() {
                                 id: uniqueId("audit"),
                                 action: finalizing
                                     ? "Assessment submitted and finalized"
-                                    : "Assessment submitted for HR validation",
+                                    : "Assessment submitted for Admin validation",
                                 detail: "Official levels, required self-assessments, and all applicable evidence rules passed.",
                                 actorId,
                                 actorName,
@@ -1563,7 +1561,7 @@ export default function AdminCompetency() {
                             auditEntry(
                                 finalizing
                                     ? "Assessment submitted and finalized"
-                                    : "Assessment submitted for HR validation",
+                                    : "Assessment submitted for Admin validation",
                                 `${assessment.roleProfileSnapshot.name} v${assessment.roleProfileSnapshot.version}; cycle evidence and self-assessment rules passed.`,
                                 "Assessment",
                                 assessment.id,
@@ -1590,12 +1588,12 @@ export default function AdminCompetency() {
             !["Submitted", "Pending Validation"].includes(assessment.status)
         ) {
             showNotice(
-                "Only Admin/HR governance can validate a submitted assessment.",
+                "Only Admin governance can validate a submitted assessment.",
             );
             return;
         }
         if (!validationNotes.trim()) {
-            showNotice("HR validation notes are required before finalization.");
+            showNotice("Admin validation notes are required before finalization.");
             return;
         }
         openConfirm({
@@ -1992,7 +1990,7 @@ export default function AdminCompetency() {
             ["Finalized", "Cancelled"].includes(assessment.status)
         ) {
             showNotice(
-                "Only Admin/HR governance can cancel an open assessment.",
+                "Only Admin governance can cancel an open assessment.",
             );
             return;
         }
@@ -2621,7 +2619,7 @@ export default function AdminCompetency() {
                             }}
                             onCreate={() => setAssignmentFormCycleId(null)}
                         />
-                        <CyclesView
+                        {canValidate && <CyclesView
                             state={state}
                             focus={workspaceFocus}
                             onSelect={(id) =>
@@ -2630,7 +2628,7 @@ export default function AdminCompetency() {
                             onCreate={() => setCycleFormId(null)}
                             onAuthorize={() => setShowAuthorizationForm(true)}
                             onToggleAuthorization={toggleAuthorization}
-                        />
+                        />}
                     </div>
                 )}
 
@@ -2828,7 +2826,7 @@ export default function AdminCompetency() {
                 onConfirm={() => confirmAction?.execute(confirmReason)}
             />
             <CompetencyDetailDrawer
-                competency={selectedCompetency}
+                competency={canValidate ? selectedCompetency : null}
                 state={state}
                 onClose={() => setDetail(null)}
                 onEdit={editCompetency}
@@ -2836,7 +2834,7 @@ export default function AdminCompetency() {
                 onStatus={changeCompetencyStatus}
             />
             <RoleProfileDetailDrawer
-                profile={selectedProfile}
+                profile={canValidate ? selectedProfile : null}
                 state={state}
                 onClose={() => setDetail(null)}
                 onEdit={editProfile}
@@ -2844,7 +2842,7 @@ export default function AdminCompetency() {
                 onArchive={archiveProfile}
             />
             <CycleDetailDrawer
-                cycle={selectedCycle}
+                cycle={canValidate ? selectedCycle : null}
                 state={state}
                 onClose={() => setDetail(null)}
                 onEdit={(id) => setCycleFormId(id)}
@@ -2891,7 +2889,7 @@ export default function AdminCompetency() {
             />
             <GapDetailDrawer
                 gap={selectedGap}
-                state={state}
+                state={{ ...state, governanceAllowed: canValidate || authUser.role === "hr" }}
                 blocked={Boolean(recommendationTarget)}
                 onClose={() => setDetail(null)}
                 onRecommend={(gapId, type) =>
@@ -3472,7 +3470,7 @@ function CycleDetailDrawer({
                             cycle.requireSupportingEvidence,
                         ],
                         [
-                            "HR validation",
+                            "Admin validation",
                             cycle.requireHrValidation ||
                                 cycle.roleProfileIds.some((profileId) =>
                                     state.roleProfiles
@@ -3834,7 +3832,7 @@ function AssessmentDetailDrawer({
             )}
             {contextChanged && (
                 <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs leading-5 text-rose-800">
-                    <strong>Organizational context changed:</strong> the employee’s current Position, Department, or active Role Profile no longer matches this open assignment snapshot. Official rating and submission are locked. Admin/HR must reissue under the current governed context.
+                    <strong>Organizational context changed:</strong> the employee’s current Position, Department, or active Role Profile no longer matches this open assignment snapshot. Official rating and submission are locked. Admin must reissue under the current governed context.
                 </div>
             )}
             {overviewPreview && (
@@ -4260,12 +4258,12 @@ function AssessmentDetailDrawer({
                     assessment.status,
                 ) && (
                     <SectionCard
-                        title="HR Validation"
+                        title="Admin Validation"
                         description="Validation notes are required before finalization"
                         className="mt-4"
                     >
                         <div className="p-4">
-                            <Field label="HR Validation Notes" required>
+                            <Field label="Admin Validation Notes" required>
                                 <textarea
                                     rows={4}
                                     value={validationNotes}

@@ -96,11 +96,11 @@ class CompetencyPersistenceTest extends TestCase
 
     public function test_stale_revision_cannot_overwrite_other_users_changes(): void
     {
-        $initial = $this->service()->payload($this->user());
+        $initial = $this->service()->payload($this->user('user-1'));
         $draft = $initial['state']['competencies'][0]; $draft['id'] = 'new-draft'; $draft['status'] = 'Draft'; $draft['draftSourceId'] = null; $draft['code'] = 'CMP-TEST';
-        $saved = $this->service()->mutate($this->user(),$initial['revision'],[['collection'=>'competencies','record'=>$draft]]);
+        $saved = $this->service()->mutate($this->user('user-1'),$initial['revision'],[['collection'=>'competencies','record'=>$draft]]);
         $this->assertGreaterThan($initial['revision'],$saved['revision']);
-        try { $this->service()->mutate($this->user(),$initial['revision'],[['collection'=>'competencies','record'=>$draft]]); $this->fail('Stale write accepted.'); }
+        try { $this->service()->mutate($this->user('user-1'),$initial['revision'],[['collection'=>'competencies','record'=>$draft]]); $this->fail('Stale write accepted.'); }
         catch (CompetencyViolation $error) { $this->assertSame(409,$error->status); }
         $this->assertSame(1,DB::table('competency_definitions')->where('id','new-draft')->count());
     }
@@ -171,7 +171,7 @@ class CompetencyPersistenceTest extends TestCase
     public function test_server_owned_automation_activates_cycle_and_provisions_assignment_without_browser_state(): void
     {
         $service = $this->service();
-        $governor = $this->user();
+        $governor = $this->user('user-1');
         $people = app(CanonicalPersonnelService::class)->active()->values()->all();
         $state = $service->rawState();
         $governorPerson = CompetencyDomain::find($people,$governor->personnel_key);
@@ -332,7 +332,8 @@ class CompetencyPersistenceTest extends TestCase
         $draft = $this->service()->rawState()['competencies'][0]; $draft['id']='http-draft'; $draft['status']='Draft'; $draft['draftSourceId']=null;
         $this->postJson('/competency/api/changes',['revision'=>$revision,'changes'=>[['collection'=>'competencies','record'=>$draft]]])->assertForbidden();
         $this->actingAs($this->user())->postJson('/competency/api/changes',['revision'=>$revision,'changes'=>[['collection'=>'arbitrary','record'=>$draft]]])->assertUnprocessable();
-        $saved = $this->postJson('/competency/api/changes',['revision'=>$revision,'changes'=>[['collection'=>'competencies','record'=>$draft]]]);
+        $this->postJson('/competency/api/changes',['revision'=>$revision,'changes'=>[['collection'=>'competencies','record'=>$draft]]])->assertForbidden();
+        $saved = $this->actingAs($this->user('user-1'))->postJson('/competency/api/changes',['revision'=>$revision,'changes'=>[['collection'=>'competencies','record'=>$draft]]]);
         $this->assertSame(200,$saved->status(),$saved->getContent());
         $saved->assertJsonPath('revision',$revision+1);
         $this->getJson('/competency/api/state')->assertOk()->assertJsonPath('revision',$revision+1);

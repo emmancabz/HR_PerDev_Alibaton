@@ -263,7 +263,7 @@ class SettingsStateController extends Controller
         if ($section === 'security_logs' && $actor->role !== UserRole::Admin) {
             abort(403, 'Only Admin may view global security logs.');
         }
-        if ($section === 'organization_reporting' && $actor->role === UserRole::User) {
+        if ($section === 'organization_reporting' && $actor->role !== UserRole::Admin) {
             abort(403, 'This account cannot access organization and reporting settings.');
         }
     }

@@ -52,22 +52,29 @@ class RecognitionWorkflowTest extends TestCase
         $this->recognition->create($this->employee, $this->payload($this->employee, 'Self nomination'));
     }
 
-    public function test_only_admin_and_hr_can_finalize_recognition(): void
+    public function test_employee_cannot_finalize_recognition(): void
     {
         $record = $this->recognition->create($this->employee, $this->payload($this->colleague, 'Unauthorized decision'));
         $this->expectException(AuthorizationException::class);
         $this->recognition->decide($this->employee, $record, 'Recognized', 'Attempted employee approval.');
     }
 
-    public function test_admin_and_hr_can_independently_finalize(): void
+    public function test_hr_can_nominate_but_cannot_decide(): void
+    {
+        $record = $this->recognition->create($this->hr, $this->payload($this->employee, 'Pending HR nomination'));
+        $this->expectException(AuthorizationException::class);
+        $this->recognition->decide($this->hr, $record, 'Recognized', 'Unauthorized decision.');
+    }
+
+    public function test_admin_can_finalize_employee_and_hr_nominations(): void
     {
         $first = $this->recognition->create($this->employee, $this->payload($this->colleague, 'Admin approved'));
         $this->recognition->decide($this->admin, $first, 'Recognized', 'Verified achievement.');
         $second = $this->recognition->create($this->hr, $this->payload($this->employee, 'HR approved'));
-        $this->recognition->decide($this->hr, $second, 'Recognized', 'Verified achievement.');
+        $this->recognition->decide($this->admin, $second, 'Recognized', 'Verified achievement.');
 
         $this->assertDatabaseHas('recognition_records', ['id' => $first->id, 'status' => 'Recognized', 'reviewed_by' => $this->admin->id]);
-        $this->assertDatabaseHas('recognition_records', ['id' => $second->id, 'status' => 'Recognized', 'reviewed_by' => $this->hr->id]);
+        $this->assertDatabaseHas('recognition_records', ['id' => $second->id, 'status' => 'Recognized', 'reviewed_by' => $this->admin->id]);
     }
 
     public function test_published_recognition_is_immutable_and_revocation_requires_a_reason(): void
@@ -79,14 +86,14 @@ class RecognitionWorkflowTest extends TestCase
             $this->fail('Published recognition must be immutable.');
         } catch (ValidationException) {
             $this->expectException(ValidationException::class);
-            $this->recognition->revoke($this->hr, $record->fresh(), '');
+            $this->recognition->revoke($this->admin, $record->fresh(), '');
         }
     }
 
     public function test_user_visibility_excludes_private_decision_reasons_and_audit_history(): void
     {
         $record = $this->recognition->create($this->employee, $this->payload($this->colleague, 'Declined nomination'));
-        $this->recognition->decide($this->hr, $record, 'Declined', 'Private review evidence was insufficient.');
+        $this->recognition->decide($this->admin, $record, 'Declined', 'Private review evidence was insufficient.');
         $userState = $this->recognition->state($this->employee);
         $adminState = $this->recognition->state($this->admin);
 
@@ -99,7 +106,7 @@ class RecognitionWorkflowTest extends TestCase
     public function test_recognition_does_not_issue_certificates_or_change_other_module_outcomes(): void
     {
         $record = $this->recognition->create($this->admin, $this->payload($this->employee, 'Boundary test'));
-        $this->recognition->decide($this->hr, $record, 'Recognized', 'Verified achievement.');
+        $this->recognition->decide($this->admin, $record, 'Recognized', 'Verified achievement.');
 
         $this->assertSame('user', $this->employee->fresh()->role->value);
         $this->assertDatabaseMissing('recognition_audit_events', ['event_type' => 'CertificateIssued']);
@@ -135,7 +142,7 @@ class RecognitionWorkflowTest extends TestCase
     public function test_revoked_recognition_can_be_replaced_without_overwriting_history(): void
     {
         $record = $this->recognition->create($this->admin, $this->payload($this->employee, 'Original governed recognition'));
-        $this->recognition->decide($this->hr, $record, 'Recognized', 'Verified achievement.');
+        $this->recognition->decide($this->admin, $record, 'Recognized', 'Verified achievement.');
         $this->recognition->revoke($this->admin, $record->fresh(), 'Evidence correction required.');
 
         $payload = $this->payload($this->employee, 'Corrected governed recognition', now()->subDays(40)->toDateString());
