@@ -125,6 +125,12 @@ jobs:
           echo "::add-mask::$SECRET"
           printf 'APP_KEY=%s\nMICROSERVICES_SHARED_SECRET=%s\n' "$KEY" "$SECRET" >> "$GITHUB_ENV"
 
+      # The deployment lock uses Symfony 8. Test the PHP 8.3 constraint
+      # with compatible packages in this disposable runner only.
+      - name: Resolve PHP 8.3 compatibility dependencies
+        if: matrix.php == '8.3'
+        run: composer update --minimal-changes --no-install --no-scripts --no-plugins --no-interaction --no-progress
+
       - name: Install Composer dependencies
         run: composer install --prefer-dist --no-interaction --no-progress
 
