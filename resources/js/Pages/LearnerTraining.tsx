@@ -1101,7 +1101,7 @@ function TraineeSchedule({
                                                     <td className="px-4 py-3"><p className="font-bold text-slate-900">{day}</p><p className="mt-1 text-[11px] text-slate-500">{formatDateOnly(session.startsAt)}</p></td>
                                                     <td className="px-4 py-3 text-slate-700">{formatTimeOnly(session.startsAt)} - {formatTimeOnly(endsAt)}</td>
                                                     <td className="px-4 py-3 font-semibold text-slate-700">{session.label || 'Session'}</td>
-                                                    <td className="px-4 py-3 text-slate-600">{session.venue || 'Venue TBA'}</td>
+                                                    <td className="px-4 py-3 text-slate-600">{session.venue || 'Venue TBA'}<span className="block text-xs text-slate-500">{session.deliveryArrangement ?? 'Type not recorded'}</span></td>
                                                     <td className="px-4 py-3 text-slate-600">{trainer}</td>
                                                     <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${trainingScheduleStatusTone(session.attendance?.trainingStatus ?? 'Pending')}`}>{session.attendance?.trainingStatus ?? 'Pending'}</span></td>
                                                     <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${trainingScheduleStatusTone(session.sessionStatus || enrollment.status)}`}>{session.sessionStatus || enrollment.status}</span></td>

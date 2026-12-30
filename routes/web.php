@@ -252,6 +252,7 @@ Route::middleware('auth')->group(function () {
     Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/users/incoming', [IncomingTraineeController::class, 'store'])->middleware('invalidate.read:users')->name('users.incoming.store');
         Route::patch('/users/{user}/incoming-status', [IncomingTraineeController::class, 'updateStatus'])->middleware('invalidate.read:users')->name('users.incoming.status');
+        Route::patch('/users/{user}/hire-date', [UserManagementStateController::class, 'updateHireDate'])->middleware('invalidate.read:users')->name('users.hire-date.update');
         Route::patch('/users/{user}/access', [UserManagementStateController::class, 'updateAccess'])->middleware('invalidate.read:users')->name('users.access.update');
         Route::patch('/users/{user}/role', [UserManagementStateController::class, 'updateRole'])->middleware('invalidate.read:users')->name('users.role.update');
         Route::post('/users/{user}/access-link', [UserManagementStateController::class, 'sendAccessLink'])->middleware(['throttle:12,1', 'invalidate.read:users'])->name('users.access-link.send');

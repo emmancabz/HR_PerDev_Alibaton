@@ -227,6 +227,8 @@ class MfaAuthenticationTest extends TestCase
             ->latest('id')
             ->firstOrFail();
 
+        $this->assertSame(120, (int) config('mfa.challenge_ttl_seconds'));
+        $this->assertSame(120, (int) $challenge->created_at->diffInSeconds($challenge->expires_at));
         $this->assertCount(3, $challenge->choice_codes);
         $this->assertCount(3, array_unique($challenge->choice_codes));
         $this->assertContains($challenge->number_code, $challenge->choice_codes);

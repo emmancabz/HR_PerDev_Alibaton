@@ -80,6 +80,7 @@ class User extends Authenticatable implements PasskeyUser
             'anonymized_at' => 'datetime',
             'pnd_access_changed_at' => 'datetime',
             'incoming_start_date' => 'date',
+            'pnd_hire_date' => 'immutable_date',
             'pnd_account_provisioned_at' => 'datetime',
             'pnd_account_activated_at' => 'datetime',
         ];
@@ -147,6 +148,16 @@ class User extends Authenticatable implements PasskeyUser
     public function isPerformanceOperator(): bool
     {
         return $this->role === UserRole::Admin || $this->role === UserRole::HR;
+    }
+
+    public function employeeClassification(): ?string
+    {
+        if ($this->person_type !== 'Employee') return null;
+        if (! $this->pnd_hire_date) return 'Hire date not recorded';
+        $anniversary = $this->pnd_hire_date->addYearNoOverflow()->toDateString();
+
+        return $anniversary <= now('Asia/Manila')->toDateString()
+            ? 'Existing Employee' : 'New Employee';
     }
 
     public function hasPersonnelIdentity(): bool

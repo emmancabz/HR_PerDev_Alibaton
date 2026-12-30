@@ -268,11 +268,11 @@ class TrainingService
 
                     $program = $this->createProgram($actor, [
                         'code' => null,
-                        'title' => $course->title.' - Onsite Training',
-                        'description' => 'Facilitated onsite training linked to the published Learning course '.$course->title.'.',
+                        'title' => $course->title.' - Training',
+                        'description' => 'Facilitated training linked to the published Learning course '.$course->title.'.',
                         'category' => 'Learning-linked Training',
-                        'deliveryType' => 'Onsite',
-                        'objectives' => ['Complete the facilitated or practical onsite component for '.$course->title.'.'],
+                        'deliveryType' => 'Instructor-led',
+                        'objectives' => ['Complete the facilitated or practical training component for '.$course->title.'.'],
                         'audienceRules' => [
                             'personTypes' => $personTypes,
                             'departments' => [],
@@ -377,12 +377,17 @@ class TrainingService
                 }
             }
 
+            $arrangement = $data['deliveryArrangement'] ?? $session?->delivery_arrangement;
+            if ($arrangement !== null && ! in_array($arrangement, TrainingSession::DELIVERY_ARRANGEMENTS, true)) {
+                throw ValidationException::withMessages(['deliveryArrangement' => 'Choose a recognized training delivery arrangement.']);
+            }
             $payload = [
                 'program_id' => $program->id,
                 'label' => trim($data['label']),
                 'starts_at' => $data['startsAt'],
                 'ends_at' => $data['endsAt'],
                 'venue' => trim($data['venue']),
+                'delivery_arrangement' => $arrangement,
                 'capacity' => (int) $data['capacity'],
                 'facilitator_id' => $facilitatorId,
                 'external_facilitator_name' => $external,
@@ -612,6 +617,7 @@ class TrainingService
                 'startsAt' => $data['startsAt'],
                 'endsAt' => $data['endsAt'],
                 'venue' => $data['venue'],
+                'deliveryArrangement' => $data['deliveryArrangement'] ?? null,
                 'capacity' => (int) $data['capacity'],
                 'facilitatorId' => $data['facilitatorId'] ?? null,
                 'externalFacilitatorName' => $data['externalFacilitatorName'] ?? null,
@@ -1324,6 +1330,7 @@ class TrainingService
                 'startsAt' => $session->starts_at?->toIso8601String(),
                 'endsAt' => $session->ends_at?->toIso8601String(),
                 'venue' => $session->venue,
+                'deliveryArrangement' => $session->delivery_arrangement,
                 'capacity' => $session->capacity,
                 'facilitatorId' => $session->facilitator_id,
                 'facilitator' => $session->facilitator?->name ?? $session->external_facilitator_name,
@@ -1360,6 +1367,7 @@ class TrainingService
                 'startsAt' => $link->session?->starts_at?->toIso8601String(),
                 'endsAt' => $link->session?->ends_at?->toIso8601String(),
                 'venue' => $link->session?->venue,
+                'deliveryArrangement' => $link->session?->delivery_arrangement,
                 'facilitator' => $link->session?->facilitator?->name ?? $link->session?->external_facilitator_name,
                 'sessionStatus' => $link->session?->status,
                 'participationStatus' => $link->status,

@@ -27,6 +27,9 @@ export type TrainingPerson = {
     role: string;
 };
 
+export const TRAINING_DELIVERY_ARRANGEMENTS = ['In-house Onsite', 'In-house Offsite', 'External'] as const;
+export type TrainingDeliveryArrangement = typeof TRAINING_DELIVERY_ARRANGEMENTS[number];
+
 export type TrainingSession = {
     id: string;
     programId: string;
@@ -34,6 +37,7 @@ export type TrainingSession = {
     startsAt: string;
     endsAt: string;
     venue: string;
+    deliveryArrangement?: TrainingDeliveryArrangement | null;
     capacity: number;
     facilitatorId: number | null;
     facilitator: string | null;
@@ -88,6 +92,7 @@ export type EnrollmentSession = {
     startsAt: string;
     endsAt: string;
     venue: string;
+    deliveryArrangement?: TrainingDeliveryArrangement | null;
     facilitator: string | null;
     sessionStatus: SessionStatus;
     participationStatus: string;
