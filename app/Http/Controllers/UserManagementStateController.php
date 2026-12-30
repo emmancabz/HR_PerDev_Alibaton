@@ -44,6 +44,10 @@ class UserManagementStateController extends Controller
         $previous = (string) ($user->pnd_access_status ?: 'Active');
         $next = (string) $validated['status'];
 
+        if ($next === 'Active' && $user->employment_status === 'Inactive') {
+            throw ValidationException::withMessages(['account' => 'Inactive personnel cannot receive active P&D access.']);
+        }
+
         DB::transaction(function () use ($request, $actor, $user, $validated, $previous, $next): void {
             $user->forceFill([
                 'pnd_access_status' => $next,
@@ -92,6 +96,10 @@ class UserManagementStateController extends Controller
         ]);
         if ($user->archived_at || $user->anonymized_at) {
             throw ValidationException::withMessages(['account' => 'Archived or anonymized accounts cannot receive account-access emails.']);
+        }
+
+        if ($user->employment_status === 'Inactive' || in_array($user->pnd_access_status, ['Inactive', 'Suspended'], true)) {
+            throw ValidationException::withMessages(['account' => 'Inactive or suspended personnel cannot receive account-access emails.']);
         }
 
         $status = Password::sendResetLink(['email' => $user->email]);
