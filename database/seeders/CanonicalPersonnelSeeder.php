@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 class CanonicalPersonnelSeeder extends Seeder
@@ -31,12 +32,14 @@ class CanonicalPersonnelSeeder extends Seeder
                 'position' => $person['position'],
                 'department' => $person['department'],
                 'person_type' => $person['person_type'],
-                'employment_status' => $person['employment_status'],
                 'evaluator_capable' => $person['evaluator_capable'],
             ]);
-            $user->email_verified_at ??= now();
             if (! $user->exists) {
-                $user->password = Hash::make('password');
+                $user->employment_status = $person['employment_status'];
+                $active = $person['employment_status'] !== 'Inactive';
+                $user->pnd_access_status = $active ? 'Active' : 'Inactive';
+                // New real accounts must set their own password via account setup.
+                $user->password = Hash::make(Str::random(64));
             }
             $user->save();
         }

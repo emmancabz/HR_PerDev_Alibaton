@@ -79,6 +79,8 @@ class User extends Authenticatable implements PasskeyUser
             'retention_expires_at' => 'datetime',
             'anonymized_at' => 'datetime',
             'pnd_access_changed_at' => 'datetime',
+            'incoming_start_date' => 'date',
+            'pnd_account_provisioned_at' => 'datetime',
         ];
     }
 

@@ -4,6 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Enums\UserRole;
 use App\Models\User;
+use App\Notifications\Auth\AccountSetupInvitationNotification;
+use App\Notifications\Auth\PasswordResetRecoveryNotification;
+use Illuminate\Support\Facades\Notification;
+use Throwable;
 use App\Services\Security\SecurityAuditService;
 use App\Support\CanonicalWorkforceReference;
 use Illuminate\Http\JsonResponse;
@@ -102,7 +106,27 @@ class UserManagementStateController extends Controller
             throw ValidationException::withMessages(['account' => 'Inactive or suspended personnel cannot receive account-access emails.']);
         }
 
-        $status = Password::sendResetLink(['email' => $user->email]);
+        $setup = $validated['purpose'] === 'account_setup';
+        $destination = $setup ? $user->email : $user->passwordRecoveryDestination();
+        if (! $destination) {
+            throw ValidationException::withMessages(['email' => 'No registered recovery email is configured.']);
+        }
+
+        try {
+            $status = Password::broker()->sendResetLink(
+                ['email' => $user->email],
+                function (User $recipient, string $token) use ($setup, $destination): void {
+                    Notification::route('mail', $destination)->notify(
+                        $setup
+                            ? new AccountSetupInvitationNotification($token, $recipient->email)
+                            : new PasswordResetRecoveryNotification($token, $recipient->email)
+                    );
+                },
+            );
+        } catch (Throwable $exception) {
+            report($exception);
+            throw ValidationException::withMessages(['email' => 'Account access email could not be sent. Check the mail configuration.']);
+        }
         if ($status !== Password::RESET_LINK_SENT) {
             throw ValidationException::withMessages(['email' => __($status)]);
         }

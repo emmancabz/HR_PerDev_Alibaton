@@ -49,9 +49,16 @@ class NewPasswordController extends Controller
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function (User $user) use ($request): void {
                 DB::transaction(function () use ($user, $request): void {
+                    $user = User::query()->lockForUpdate()->findOrFail($user->id);
+                    if ($user->archived_at || $user->anonymized_at || $user->employment_status === 'Inactive'
+                        || in_array($user->pnd_access_status, ['Inactive', 'Suspended'], true)) {
+                        throw ValidationException::withMessages(['email' => trans('passwords.user')]);
+                    }
                     $user->forceFill([
                         'password' => Hash::make((string) $request->password),
                         'remember_token' => Str::random(60),
+                        // The directory uses this timestamp for successful account setup.
+                        'email_verified_at' => $user->email_verified_at ?? now(),
                     ])->save();
 
                     DB::table(config('session.table', 'sessions'))

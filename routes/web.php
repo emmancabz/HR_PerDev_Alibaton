@@ -18,6 +18,7 @@ use App\Http\Controllers\TrainingPageController;
 use App\Http\Controllers\TrainingStateController;
 use App\Http\Controllers\UserManagementPageController;
 use App\Http\Controllers\UserManagementStateController;
+use App\Http\Controllers\IncomingTraineeController;
 use App\Http\Controllers\SuccessionPageController;
 use App\Http\Controllers\SuccessionStateController;
 use App\Http\Controllers\RecognitionPageController;
@@ -249,6 +250,8 @@ Route::middleware('auth')->group(function () {
     // User-governance mutation endpoints remain under /admin, but authorization is enforced
     // inside the controller so JSON callers receive a true 403 instead of a role-redirect 302.
     Route::prefix('admin')->name('admin.')->group(function () {
+        Route::post('/users/incoming', [IncomingTraineeController::class, 'store'])->middleware('invalidate.read:users')->name('users.incoming.store');
+        Route::patch('/users/{user}/incoming-status', [IncomingTraineeController::class, 'updateStatus'])->middleware('invalidate.read:users')->name('users.incoming.status');
         Route::patch('/users/{user}/access', [UserManagementStateController::class, 'updateAccess'])->middleware('invalidate.read:users')->name('users.access.update');
         Route::patch('/users/{user}/role', [UserManagementStateController::class, 'updateRole'])->middleware('invalidate.read:users')->name('users.role.update');
         Route::post('/users/{user}/access-link', [UserManagementStateController::class, 'sendAccessLink'])->middleware(['throttle:12,1', 'invalidate.read:users'])->name('users.access-link.send');
