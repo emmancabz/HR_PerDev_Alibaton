@@ -29,6 +29,7 @@ class CompetencyPersistenceTest extends TestCase
             '2026_08_22_005000_add_profile_archive_and_security_governance.php',
             '2026_08_23_006000_add_pnd_access_governance_to_users.php',
             '2026_09_08_230000_create_competency_management_tables.php',
+            '2026_12_30_000001_add_pnd_incoming_lifecycle_to_users.php',
         ] as $file) (require database_path('migrations/'.$file))->up();
         $this->seedCompetency([CanonicalPersonnelSeeder::class,CompetencyFrameworkSeeder::class]);
     }

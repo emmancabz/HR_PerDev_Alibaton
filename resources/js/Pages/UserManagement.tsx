@@ -179,6 +179,9 @@ type UserRecord = {
 };
 type IncomingRecord = {
     id: string;
+    databaseId: number;
+    lifecycleStatus: 'Active' | 'Inactive';
+    history?: ActivityEvent[];
     corePersonId: string;
     employeeOrTraineeId: string;
     fullName: string;
@@ -254,7 +257,7 @@ type PendingAction =
     | {
           entity: 'incoming';
           entityId: string;
-          action: 'retryProvisioning' | 'resolveDuplicate' | 'resendActivation' | 'reviewError' | 'requestCorrection';
+          action: 'activateIncoming' | 'deactivateIncoming' | 'resendActivation';
           title: string;
           description: string;
       }
@@ -519,7 +522,7 @@ type UserManagementPageProps = {
 
 const USER_DIRECTORY_CACHE_MAX_AGE_MS = 30 * 60 * 1000;
 
-const userDirectoryStorageKey = (actorId: number) => `pd:user-directory:v2:${actorId}`;
+const userDirectoryStorageKey = (actorId: number) => `pd:user-directory:v3:${actorId}`;
 
 function readPersistedUserDirectory(actorId: number): UserDirectoryPayload | null {
     if (typeof window === 'undefined' || !Number.isFinite(actorId) || actorId < 1) return null;
@@ -641,7 +644,10 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
     );
 }
 
-function ConfirmDialog({ action, onCancel, onConfirm }: { action: PendingAction; onCancel: () => void; onConfirm: () => void }) {
+function ConfirmDialog({ action, onCancel, onConfirm }: { action: PendingAction; onCancel: () => void; onConfirm: (reason?: string) => void }) {
+    const [reason, setReason] = useState('');
+    const [busy, setBusy] = useState(false);
+    const requiresReason = action.entity === 'incoming' && action.action !== 'resendActivation';
     return (
         <Modal title={action.title} onClose={onCancel}>
             <div className="flex items-start gap-3">
@@ -650,11 +656,14 @@ function ConfirmDialog({ action, onCancel, onConfirm }: { action: PendingAction;
                 </div>
                 <p className="text-sm text-slate-600 mt-1">{action.description}</p>
             </div>
+            {requiresReason && <label className="mt-4 block text-xs font-semibold text-slate-600">Reason
+                <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+            </label>}
             <div className="mt-5 flex justify-end gap-2">
                 <button type="button" onClick={onCancel} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors focus-visible:ring-2 focus-visible:ring-[#F4B400] focus:outline-none">
                     Cancel
                 </button>
-                <button type="button" onClick={onConfirm} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 transition-colors focus-visible:ring-2 focus-visible:ring-[#F4B400] focus:outline-none">
+                <button type="button" disabled={busy || (requiresReason && reason.trim().length < 8)} onClick={() => { setBusy(true); void Promise.resolve(onConfirm(reason.trim())).finally(() => setBusy(false)); }} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50 transition-colors focus-visible:ring-2 focus-visible:ring-[#F4B400] focus:outline-none">
                     Confirm
                 </button>
             </div>
@@ -2193,6 +2202,16 @@ function UserManagement() {
     const [departmentFilter, setDepartmentFilter] = useState<string>('All');
     const [positionFilter, setPositionFilter] = useState<string>('All');
     
+    const [incomingQuery, setIncomingQuery] = useState('');
+    const [incomingStatus, setIncomingStatus] = useState<'All' | 'Active' | 'Inactive'>('All');
+    const [incomingCreateOpen, setIncomingCreateOpen] = useState(false);
+    const [incomingDetails, setIncomingDetails] = useState<string | null>(null);
+    const [incomingSaving, setIncomingSaving] = useState(false);
+    const [incomingForm, setIncomingForm] = useState({ name: '', employeeId: '', email: '', department: '', position: '', startDate: '', status: 'Active', reason: '' });
+    const visibleIncoming = state.incomingRecords.filter((r) =>
+        (incomingStatus === 'All' || r.lifecycleStatus === incomingStatus)
+        && [r.fullName, r.employeeOrTraineeId, r.department, r.officialEmail].some((value) => value.toLowerCase().includes(incomingQuery.trim().toLowerCase())));
+    const selectedIncoming = state.incomingRecords.find((r) => r.id === incomingDetails);
     const [page, setPage] = useState(1);
     const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
     const [detailsTab, setDetailsTab] = useState<WorkspaceTab>('Overview');
@@ -2365,9 +2384,6 @@ function UserManagement() {
 
     function updateUser(id: string, updater: (u: UserRecord) => UserRecord) {
         setState((prev) => ({ ...prev, users: prev.users.map((u) => (u.id === id ? updater(u) : u)) }));
-    }
-    function updateIncoming(id: string, updater: (r: IncomingRecord) => IncomingRecord) {
-        setState((prev) => ({ ...prev, incomingRecords: prev.incomingRecords.map((r) => (r.id === id ? updater(r) : r)) }));
     }
     function updateIssue(id: string, updater: (i: AccountIssue) => AccountIssue) {
         setState((prev) => ({ ...prev, issues: prev.issues.map((i) => (i.id === id ? updater(i) : i)) }));
@@ -2572,7 +2588,7 @@ function UserManagement() {
         }
     }
 
-    async function confirmPendingAction() {
+    async function confirmPendingAction(reason?: string) {
         if (!pendingAction) return;
         const ts = nowLabel();
 
@@ -2643,26 +2659,21 @@ function UserManagement() {
         }
 
         if (pendingAction.entity === 'incoming') {
-            const { entityId, action } = pendingAction;
-            switch (action) {
-                case 'retryProvisioning':
-                    updateIncoming(entityId, (r) => ({ ...r, syncStatus: 'Synced', accountStatus: 'Pending Activation' }));
-                    pushToast('success', 'Provisioning retried.');
-                    break;
-                case 'resolveDuplicate':
-                    updateIncoming(entityId, (r) => ({ ...r, syncStatus: 'Synced' }));
-                    pushToast('success', 'Duplicate marked as resolved.');
-                    break;
-                case 'resendActivation':
-                    pushToast('success', 'Activation invitation resent.');
-                    break;
-                case 'reviewError':
-                    pushToast('info', 'Marked for review.');
-                    break;
-                case 'requestCorrection':
-                    updateIncoming(entityId, (r) => ({ ...r, syncStatus: 'Needs Review' }));
-                    pushToast('info', 'Correction requested from HR1.');
-                    break;
+            const record = state.incomingRecords.find((r) => r.id === pendingAction.entityId);
+            if (!record?.databaseId || !canManageAccounts) return;
+            try {
+                if (pendingAction.action === 'resendActivation') {
+                    await axios.post(`/admin/users/${record.databaseId}/access-link`, { purpose: 'account_setup' });
+                    pushToast('success', 'Account setup link accepted by the configured mail channel.');
+                } else {
+                    const status = pendingAction.action === 'activateIncoming' ? 'Active' : 'Inactive';
+                    await axios.patch(`/admin/users/${record.databaseId}/incoming-status`, { status, reason });
+                    pushToast('success', status === 'Active' ? 'Trainee activated. Account setup is available.' : 'Trainee made inactive. P&D access is disabled.');
+                }
+                reloadDirectory();
+            } catch (error) {
+                pushToast('warning', directoryApiError(error));
+                return;
             }
         }
 
@@ -2709,37 +2720,34 @@ function UserManagement() {
         setPendingAction(null);
     }
 
+    async function createIncoming() {
+        if (incomingSaving || !canManageAccounts) return;
+        setIncomingSaving(true);
+        try {
+            await axios.post('/admin/users/incoming', { ...incomingForm, startDate: incomingForm.startDate || null });
+            pushToast('success', incomingForm.status === 'Active' ? 'Trainee saved. Account ready for secure setup.' : 'Inactive trainee saved without an enabled account.');
+            setIncomingCreateOpen(false);
+            setIncomingForm({ name: '', employeeId: '', email: '', department: '', position: '', startDate: '', status: 'Active', reason: '' });
+            reloadDirectory();
+        } catch (error) {
+            pushToast('warning', directoryApiError(error));
+        } finally {
+            setIncomingSaving(false);
+        }
+    }
+
     function incomingMenuItems(record: IncomingRecord) {
         const items: { label: string; onClick: () => void; danger?: boolean }[] = [
-            { label: 'View Incoming Record', onClick: () => pushToast('info', `Viewing ${record.fullName}'s incoming record.`) },
+            { label: 'View Incoming Record', onClick: () => setIncomingDetails(record.id) },
         ];
-        if (record.syncStatus === 'Failed' || record.syncStatus === 'Needs Review') {
-            items.push({
-                label: 'Retry Provisioning',
-                onClick: () => requestAction({ entity: 'incoming', entityId: record.id, action: 'retryProvisioning', title: 'Retry Provisioning', description: `Retry provisioning for ${record.fullName}?` }),
-            });
-            items.push({
-                label: 'Request HR1 Correction',
-                onClick: () => requestAction({ entity: 'incoming', entityId: record.id, action: 'requestCorrection', title: 'Request HR1 Correction', description: `Ask HR1 to correct ${record.fullName}'s record?` }),
-            });
-        }
-        if (record.syncStatus === 'Duplicate Detected') {
-            items.push({
-                label: 'Resolve Duplicate',
-                onClick: () => requestAction({ entity: 'incoming', entityId: record.id, action: 'resolveDuplicate', title: 'Resolve Duplicate', description: `Mark the duplicate record for ${record.fullName} as resolved?` }),
-            });
-        }
-        if (record.accountStatus === 'Pending Activation') {
-            items.push({
-                label: 'Resend Account Setup',
-                onClick: () => requestAction({ entity: 'incoming', entityId: record.id, action: 'resendActivation', title: 'Resend Account Setup', description: `Resend the account setup link to ${record.fullName}?` }),
-            });
-        }
-        if (record.syncStatus === 'Failed') {
-            items.push({
-                label: 'Review Error',
-                onClick: () => requestAction({ entity: 'incoming', entityId: record.id, action: 'reviewError', title: 'Review Error', description: `Mark ${record.fullName}'s sync error as reviewed?` }),
-            });
+        if (!canManageAccounts) return items;
+        if (record.lifecycleStatus === 'Inactive') {
+            items.push({ label: 'Set Active', onClick: () => requestAction({ entity: 'incoming', entityId: record.id, action: 'activateIncoming', title: 'Activate Trainee', description: `Activate ${record.fullName} and enable individual P&D account setup?` }) });
+        } else {
+            items.push({ label: 'Set Inactive', danger: true, onClick: () => requestAction({ entity: 'incoming', entityId: record.id, action: 'deactivateIncoming', title: 'Deactivate Trainee', description: `Disable P&D access for ${record.fullName} while retaining the personnel record and history?` }) });
+            if (record.accountStatus === 'Pending Activation') {
+                items.push({ label: 'Send Account Setup', onClick: () => requestAction({ entity: 'incoming', entityId: record.id, action: 'resendActivation', title: 'Send Account Setup', description: `Send a one-time password setup link to ${record.officialEmail}?` }) });
+            }
         }
         return items;
     }
@@ -2929,11 +2937,11 @@ function UserManagement() {
                 </div>
             ),
         },
-        { key: 'id', header: 'HR1 ID', render: (r: IncomingRecord) => <span className="font-mono text-xs font-medium text-slate-500">{r.employeeOrTraineeId}</span> },
+        { key: 'id', header: 'Trainee ID', render: (r: IncomingRecord) => <span className="font-mono text-xs font-medium text-slate-500">{r.employeeOrTraineeId}</span> },
         { key: 'department', header: 'Department', render: (r: IncomingRecord) => <span className="text-xs text-slate-500">{r.department}</span> },
         { key: 'startDate', header: 'Start Date', render: (r: IncomingRecord) => <span className="text-xs text-slate-500">{r.startDate}</span> },
         { key: 'receivedOn', header: 'Received On', render: (r: IncomingRecord) => <span className="text-xs text-slate-500">{r.receivedOn}</span> },
-        { key: 'syncStatus', header: 'Sync Status', render: (r: IncomingRecord) => <Badge type="sync" value={r.syncStatus} /> },
+        { key: 'lifecycleStatus', header: 'Status', render: (r: IncomingRecord) => <Badge type="account" value={r.lifecycleStatus} /> },
         { key: 'accountStatus', header: 'Account Status', render: (r: IncomingRecord) => <Badge type="account" value={r.accountStatus} /> },
         { key: 'actions', header: '', className: 'text-right', render: (r: IncomingRecord) => <div className="flex justify-end"><ActionMenu items={incomingMenuItems(r)} /></div> },
     ];
@@ -3065,6 +3073,15 @@ function UserManagement() {
                         )}
                     </>
                 )}
+                {activeMajorTab === 'Incoming Trainees' && (
+                    <>
+                        <input aria-label="Search incoming trainees" placeholder="Search trainees" value={incomingQuery} onChange={(e) => setIncomingQuery(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs" />
+                        <SystemSelect aria-label="Filter trainee lifecycle" value={incomingStatus} onChange={(e) => setIncomingStatus(e.target.value as 'All' | 'Active' | 'Inactive')} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600">
+                            <option value="All">All Statuses</option><option value="Active">Active</option><option value="Inactive">Inactive</option>
+                        </SystemSelect>
+                        {canManageAccounts && <button type="button" onClick={() => setIncomingCreateOpen(true)} className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white">Add Incoming Trainee</button>}
+                    </>
+                )}
             </HeaderFilters>
 
             {activeMajorTab === 'All Users' && (
@@ -3120,9 +3137,9 @@ function UserManagement() {
                     <DataTable
                         title="Incoming Trainees"
                         columns={canManageAccounts ? incomingColumns : incomingColumns.filter(column => column.key !== 'actions')}
-                        data={state.incomingRecords}
+                        data={visibleIncoming}
                         rowKey={(r) => r.id}
-                        onRowClick={(record) => { const user = state.users.find((candidate) => candidate.employeeOrTraineeId === record.employeeOrTraineeId); if (user) { setSelectedUserId(user.id); setDetailsTab('Overview'); } }}
+                        onRowClick={(record) => setIncomingDetails(record.id)}
                         getRowLabel={(record) => `Open ${record.fullName} record`}
                         emptyTitle="No incoming trainees"
                         emptyDescription="There are currently no trainee records awaiting P&D onboarding or account activation."
@@ -3142,6 +3159,39 @@ function UserManagement() {
                 )}
 
             </div>
+            {canManageAccounts && incomingCreateOpen && (
+                <Modal title="Add Incoming Trainee" onClose={() => setIncomingCreateOpen(false)}>
+                    <form onSubmit={(event) => { event.preventDefault(); void createIncoming(); }} className="space-y-3">
+                        {([['name', 'Full Name'], ['employeeId', 'Trainee ID'], ['email', 'Official Email'], ['position', 'Position'], ['department', 'Department'], ['startDate', 'Start Date']] as const).map(([key, label]) => (
+                            <label key={key} className="block text-xs font-semibold text-slate-600">{label}
+                                <input required={key !== 'startDate'} type={key === 'email' ? 'email' : key === 'startDate' ? 'date' : 'text'} value={incomingForm[key]} onChange={(event) => setIncomingForm((previous) => ({ ...previous, [key]: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal" />
+                            </label>
+                        ))}
+                        <label className="block text-xs font-semibold text-slate-600">Lifecycle Status
+                            <SystemSelect value={incomingForm.status} onChange={(event) => setIncomingForm((previous) => ({ ...previous, status: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="Active">Active</option><option value="Inactive">Inactive</option></SystemSelect>
+                        </label>
+                        <label className="block text-xs font-semibold text-slate-600">Reason / authorization
+                            <textarea required minLength={8} value={incomingForm.reason} onChange={(event) => setIncomingForm((previous) => ({ ...previous, reason: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal" />
+                        </label>
+                        <p className="text-xs text-slate-500">Active trainees receive a User account with secure password setup. Inactive trainees have no enabled account. No external synchronization.</p>
+                        <button disabled={incomingSaving} type="submit" className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{incomingSaving ? 'Saving…' : 'Save Trainee'}</button>
+                    </form>
+                </Modal>
+            )}
+            {selectedIncoming && (
+                <Modal title={selectedIncoming.fullName} onClose={() => setIncomingDetails(null)}>
+                    <div className="space-y-3 text-sm text-slate-600">
+                        <p>Trainee ID: {selectedIncoming.employeeOrTraineeId}</p>
+                        <p>Department: {selectedIncoming.department}</p>
+                        <p>Official email: {selectedIncoming.officialEmail}</p>
+                        <p>Start date: {selectedIncoming.startDate}</p>
+                        <div className="flex gap-2"><Badge type="account" value={selectedIncoming.lifecycleStatus} /><Badge type="account" value={selectedIncoming.accountStatus} /></div>
+                        {canManageAccounts && <div className="space-y-2"><h3 className="font-semibold text-slate-900">Recent history</h3>
+                            {(selectedIncoming.history ?? []).map((event) => <div key={event.id} className="rounded-lg border border-slate-200 p-2"><p className="font-semibold">{event.label}</p><p>{event.detail}</p><p className="text-xs text-slate-400">{event.occurredAt}</p></div>)}
+                        </div>}
+                    </div>
+                </Modal>
+            )}
             {canManageAccounts && inviteOpen && (
                 <InviteUserModal
                     mode={inviteMode}

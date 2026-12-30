@@ -18,6 +18,8 @@ class UserAccessGovernanceTest extends TestCase
         $admin = User::query()->where('personnel_key', 'user-1')->firstOrFail();
         $subject = User::query()->where('personnel_key', 'user-5')->firstOrFail();
 
+        $subject->forceFill(['password' => 'Test-Only-Password!'])->save();
+
         $this->actingAs($admin)->patchJson(route('admin.users.access.update', $subject), [
             'status' => 'Suspended',
             'reason' => 'Authorized security review requires temporary P&D access suspension.',
@@ -34,7 +36,7 @@ class UserAccessGovernanceTest extends TestCase
         auth()->logout();
         $this->post('/login', [
             'email' => $subject->email,
-            'password' => 'password',
+            'password' => 'Test-Only-Password!',
         ])->assertSessionHasErrors('email');
 
         $this->actingAs($admin)->patchJson(route('admin.users.access.update', $subject), [

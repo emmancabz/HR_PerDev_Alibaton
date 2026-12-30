@@ -4,6 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Enums\UserRole;
 use App\Models\User;
+use App\Notifications\Auth\AccountSetupInvitationNotification;
+use App\Notifications\Auth\PasswordResetRecoveryNotification;
+use Illuminate\Support\Facades\Notification;
+use Throwable;
 use App\Services\Security\SecurityAuditService;
 use App\Support\CanonicalWorkforceReference;
 use Illuminate\Http\JsonResponse;
@@ -43,6 +47,10 @@ class UserManagementStateController extends Controller
 
         $previous = (string) ($user->pnd_access_status ?: 'Active');
         $next = (string) $validated['status'];
+
+        if ($next === 'Active' && $user->employment_status === 'Inactive') {
+            throw ValidationException::withMessages(['account' => 'Inactive personnel cannot receive active P&D access.']);
+        }
 
         DB::transaction(function () use ($request, $actor, $user, $validated, $previous, $next): void {
             $user->forceFill([
@@ -94,7 +102,31 @@ class UserManagementStateController extends Controller
             throw ValidationException::withMessages(['account' => 'Archived or anonymized accounts cannot receive account-access emails.']);
         }
 
-        $status = Password::sendResetLink(['email' => $user->email]);
+        if ($user->employment_status === 'Inactive' || in_array($user->pnd_access_status, ['Inactive', 'Suspended'], true)) {
+            throw ValidationException::withMessages(['account' => 'Inactive or suspended personnel cannot receive account-access emails.']);
+        }
+
+        $setup = $validated['purpose'] === 'account_setup';
+        $destination = $setup ? $user->email : $user->passwordRecoveryDestination();
+        if (! $destination) {
+            throw ValidationException::withMessages(['email' => 'No registered recovery email is configured.']);
+        }
+
+        try {
+            $status = Password::broker()->sendResetLink(
+                ['email' => $user->email],
+                function (User $recipient, string $token) use ($setup, $destination): void {
+                    Notification::route('mail', $destination)->notify(
+                        $setup
+                            ? new AccountSetupInvitationNotification($token, $recipient->email)
+                            : new PasswordResetRecoveryNotification($token, $recipient->email)
+                    );
+                },
+            );
+        } catch (Throwable $exception) {
+            report($exception);
+            throw ValidationException::withMessages(['email' => 'Account access email could not be sent. Check the mail configuration.']);
+        }
         if ($status !== Password::RESET_LINK_SENT) {
             throw ValidationException::withMessages(['email' => __($status)]);
         }

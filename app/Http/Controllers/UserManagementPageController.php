@@ -27,11 +27,11 @@ class UserManagementPageController extends Controller
         $actor = $request->user();
         abort_unless(in_array($actor?->role, [UserRole::Admin, UserRole::HR], true), 403);
 
-        $warm = ReadModelCache::peek('users', $actor, ['directory-v2']);
+        $warm = ReadModelCache::peek('users', $actor, ['directory-v3']);
 
         return Inertia::render('UserManagement', [
             'directoryPayload' => $warm ?? Inertia::defer(
-                fn (): array => ReadModelCache::remember('users', $actor, fn (): array => $this->directoryPayload($actor), ['directory-v2']),
+                fn (): array => ReadModelCache::remember('users', $actor, fn (): array => $this->directoryPayload($actor), ['directory-v3']),
             ),
         ]);
     }
@@ -52,7 +52,7 @@ class UserManagementPageController extends Controller
             ->get();
 
         $directoryUsers = $personnel
-            ->reject(fn (User $user): bool => $user->employment_status === 'Incoming')
+            ->reject(fn (User $user): bool => $user->incoming_status !== null || $user->employment_status === 'Incoming')
             ->values();
 
         $admin = $actor->role === UserRole::Admin;
@@ -74,7 +74,7 @@ class UserManagementPageController extends Controller
                     'lastLogin', 'failedSignInCount', 'mfaStatus', 'mfaMethod', 'accessChangedAt',
                     'accessReason', 'accessReference', 'accessAuthorizedBy', 'activity', 'authenticationStatus',
                 ])))->values()->all(),
-                'incomingRecords' => $this->incomingRows($personnel),
+                'incomingRecords' => $this->incomingRows($personnel, $activity),
                 'issues' => $admin ? $this->issueRows() : [],
                 'pendingVerifications' => [],
             ],
@@ -100,7 +100,7 @@ class UserManagementPageController extends Controller
             ? 'Suspended'
             : (($accessStatus === 'Inactive' || $user->employment_status === 'Inactive')
                 ? 'Inactive'
-                : ($user->email_verified_at ? 'Active' : 'Pending Activation'));
+                : (($user->email_verified_at || $user->pnd_account_activated_at) ? 'Active' : 'Pending Activation'));
 
         $managerName = $user->manager?->name ?: ($reference['direct_manager'] ?? null);
         $managerPosition = $user->manager?->position;
@@ -153,9 +153,9 @@ class UserManagementPageController extends Controller
             'department' => $user->department ?: ($reference['department'] ?? 'Not recorded'),
             'accessRole' => $user->role->label(),
             'personType' => $user->person_type === 'Trainee' ? 'Trainee' : 'Employee',
-            'employmentStatus' => $reference['employment_stage'] ?? ($user->employment_status ?: 'Active Employee'),
+            'employmentStatus' => $user->employment_status === 'Inactive' ? 'Inactive' : ($reference['employment_stage'] ?? ($user->employment_status ?: 'Active Employee')),
             'accountStatus' => $accountStatus,
-            'activationStatus' => $user->email_verified_at ? 'Activated' : 'Invitation Pending',
+            'activationStatus' => ($user->email_verified_at || $user->pnd_account_activated_at) ? 'Activated' : 'Invitation Pending',
             'authenticationStatus' => match ($accountStatus) {
                 'Suspended', 'Inactive' => 'Restricted',
                 'Pending Activation' => 'Pending Setup',
@@ -231,6 +231,8 @@ class UserManagementPageController extends Controller
         if (! Schema::hasTable('security_audit_events')) return collect();
 
         $lifecycleEvents = [
+            'INCOMING_TRAINEE_CREATED',
+            'INCOMING_TRAINEE_STATUS_CHANGED',
             'ACCOUNT_ACCESS_SUSPENDED',
             'ACCOUNT_ACCESS_DEACTIVATED',
             'ACCOUNT_ACCESS_RESTORED',
@@ -283,6 +285,10 @@ class UserManagementPageController extends Controller
     private function eventDetail(object $event): string
     {
         $parts = [];
+        $metadata = is_string($event->metadata) ? json_decode($event->metadata, true) : (array) $event->metadata;
+        if (isset($metadata['new_status']) && str_starts_with((string) $event->event_type, 'INCOMING_TRAINEE_')) {
+            $parts[] = isset($metadata['previous_status']) ? $metadata['previous_status'].' → '.$metadata['new_status'] : $metadata['new_status'];
+        }
         if ($event->actor_name) $parts[] = 'Performed by: '.$event->actor_name;
         if ($event->outcome && $event->outcome !== 'Success') $parts[] = 'Outcome: '.$event->outcome;
         if ($event->severity && $event->severity !== 'Info') $parts[] = 'Severity: '.$event->severity;
@@ -501,25 +507,38 @@ class UserManagementPageController extends Controller
         ];
     }
 
-    private function incomingRows(Collection $users): array
+    private function incomingRows(Collection $users, Collection $activity): array
     {
         return $users
-            ->filter(fn (User $user): bool => $user->employment_status === 'Incoming' && $user->hasPersonnelIdentity())
+            ->filter(fn (User $user): bool => ($user->incoming_status !== null || $user->employment_status === 'Incoming') && $user->hasPersonnelIdentity())
             ->map(fn (User $user): array => [
                 'id' => 'incoming-'.$user->id,
+                'databaseId' => $user->id,
+                'lifecycleStatus' => $user->incoming_status ?? 'Active',
                 'corePersonId' => $user->core_person_id ?: '—',
                 'employeeOrTraineeId' => $user->employee_or_trainee_id ?: '—',
                 'fullName' => $user->name,
                 'position' => $user->position ?: 'Not recorded',
                 'department' => $user->department ?: 'Not recorded',
-                'startDate' => 'Not recorded',
+                'startDate' => $user->incoming_start_date?->format('M j, Y') ?? 'Not recorded',
                 'receivedOn' => $user->created_at?->format('M j, Y') ?? 'Date unavailable',
                 'syncStatus' => 'Received',
+                'history' => $activity->get($user->id, collect())->map(fn (object $event): array => [
+                    'id' => (string) $event->id,
+                    'label' => $this->eventLabel($event->event_type),
+                    'detail' => $this->eventDetail($event),
+                    'occurredAt' => CarbonImmutable::parse($event->occurred_at)->format('M j, Y g:i A'),
+                ])->values()->all(),
                 'sourceSystem' => 'Manual',
-                'accountStatus' => $user->email_verified_at ? 'Active' : 'Pending Activation',
+                'accountStatus' => match (true) {
+                    $user->incoming_status === 'Inactive' && ! $user->pnd_account_provisioned_at => 'Not Provisioned',
+                    $user->employment_status === 'Inactive', $user->pnd_access_status === 'Inactive' => 'Inactive',
+                    $user->pnd_access_status === 'Suspended' => 'Suspended',
+                    default => ($user->email_verified_at || $user->pnd_account_activated_at) ? 'Active' : 'Pending Activation',
+                },
                 'officialEmail' => $user->email,
                 'linkedUserId' => $user->personnel_key,
-                'note' => 'Incoming trainee record is stored in the canonical P&D personnel directory. External HR1 synchronization is not yet connected.',
+                'note' => 'Locally managed P&D trainee record.',
             ])->values()->all();
     }
 
