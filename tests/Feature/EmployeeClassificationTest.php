@@ -25,12 +25,12 @@ class EmployeeClassificationTest extends TestCase
             'hireDate' => '2026-01-16', 'reason' => 'Verified original hire record.',
         ])->assertOk()->assertJsonPath('data.employeeClassification', 'New Employee');
         $this->assertSame('2026-01-16', $employee->fresh()->pnd_hire_date->toDateString());
-        $this->travel(1)->days();
-        $this->assertSame('Existing Employee', $employee->fresh()->employeeClassification());
         $this->assertDatabaseHas('security_audit_events', ['event_type' => 'PERSONNEL_HIRE_DATE_UPDATED', 'user_id' => $admin->id]);
         $this->patchJson(route('admin.users.hire-date.update', $employee), [
             'hireDate' => '2028-01-16', 'reason' => 'Attempted future hire date.',
         ])->assertUnprocessable();
+        $this->travel(1)->days();
+        $this->assertSame('Existing Employee', $employee->fresh()->employeeClassification());
     }
 
     public function test_hr_and_ordinary_users_cannot_edit_actual_hire_date(): void
