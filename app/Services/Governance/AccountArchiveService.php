@@ -139,6 +139,8 @@ class AccountArchiveService
                 'personnel_key' => null,
                 'core_person_id' => null,
                 'employee_or_trainee_id' => null,
+                'pnd_hire_date' => null,
+                'incoming_start_date' => null,
                 'mfa_notification_email' => null,
                 'mfa_enabled_at' => null,
                 'mfa_default_method' => null,
