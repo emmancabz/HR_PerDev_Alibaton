@@ -100,7 +100,7 @@ class UserManagementPageController extends Controller
             ? 'Suspended'
             : (($accessStatus === 'Inactive' || $user->employment_status === 'Inactive')
                 ? 'Inactive'
-                : ($user->email_verified_at ? 'Active' : 'Pending Activation'));
+                : (($user->email_verified_at || $user->pnd_account_activated_at) ? 'Active' : 'Pending Activation'));
 
         $managerName = $user->manager?->name ?: ($reference['direct_manager'] ?? null);
         $managerPosition = $user->manager?->position;
@@ -155,7 +155,7 @@ class UserManagementPageController extends Controller
             'personType' => $user->person_type === 'Trainee' ? 'Trainee' : 'Employee',
             'employmentStatus' => $user->employment_status === 'Inactive' ? 'Inactive' : ($reference['employment_stage'] ?? ($user->employment_status ?: 'Active Employee')),
             'accountStatus' => $accountStatus,
-            'activationStatus' => $user->email_verified_at ? 'Activated' : 'Invitation Pending',
+            'activationStatus' => ($user->email_verified_at || $user->pnd_account_activated_at) ? 'Activated' : 'Invitation Pending',
             'authenticationStatus' => match ($accountStatus) {
                 'Suspended', 'Inactive' => 'Restricted',
                 'Pending Activation' => 'Pending Setup',
@@ -534,7 +534,7 @@ class UserManagementPageController extends Controller
                     $user->incoming_status === 'Inactive' && ! $user->pnd_account_provisioned_at => 'Not Provisioned',
                     $user->employment_status === 'Inactive', $user->pnd_access_status === 'Inactive' => 'Inactive',
                     $user->pnd_access_status === 'Suspended' => 'Suspended',
-                    default => $user->email_verified_at ? 'Active' : 'Pending Activation',
+                    default => ($user->email_verified_at || $user->pnd_account_activated_at) ? 'Active' : 'Pending Activation',
                 },
                 'officialEmail' => $user->email,
                 'linkedUserId' => $user->personnel_key,

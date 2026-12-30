@@ -57,8 +57,8 @@ class NewPasswordController extends Controller
                     $user->forceFill([
                         'password' => Hash::make((string) $request->password),
                         'remember_token' => Str::random(60),
-                        // The directory uses this timestamp for successful account setup.
-                        'email_verified_at' => $user->email_verified_at ?? now(),
+                        // Password recovery can use a separate mailbox; it is not proof of login-email ownership.
+                        'pnd_account_activated_at' => $user->pnd_account_activated_at ?? now(),
                     ])->save();
 
                     DB::table(config('session.table', 'sessions'))

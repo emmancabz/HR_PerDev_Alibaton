@@ -38,6 +38,7 @@ class CanonicalPersonnelSeeder extends Seeder
                 $user->employment_status = $person['employment_status'];
                 $active = $person['employment_status'] !== 'Inactive';
                 $user->pnd_access_status = $active ? 'Active' : 'Inactive';
+                $user->pnd_account_provisioned_at = $active ? now() : null;
                 // New real accounts must set their own password via account setup.
                 $user->password = Hash::make(Str::random(64));
             }

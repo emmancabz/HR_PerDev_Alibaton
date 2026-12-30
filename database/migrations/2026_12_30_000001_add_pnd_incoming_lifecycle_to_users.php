@@ -13,6 +13,7 @@ return new class extends Migration
             $table->string('incoming_status')->nullable()->index();
             $table->date('incoming_start_date')->nullable();
             $table->timestampTz('pnd_account_provisioned_at')->nullable();
+            $table->timestampTz('pnd_account_activated_at')->nullable();
         });
 
         // Existing identities and credentials are retained; no passwords are rotated.
@@ -30,7 +31,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('users', function (Blueprint $table) {
-            $table->dropColumn(['incoming_status', 'incoming_start_date', 'pnd_account_provisioned_at']);
+            $table->dropColumn(['incoming_status', 'incoming_start_date', 'pnd_account_provisioned_at', 'pnd_account_activated_at']);
         });
     }
 };

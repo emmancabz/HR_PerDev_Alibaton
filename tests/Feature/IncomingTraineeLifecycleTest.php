@@ -58,7 +58,8 @@ class IncomingTraineeLifecycleTest extends TestCase
             'password' => 'New-Unique-Password!2027', 'password_confirmation' => 'New-Unique-Password!2027',
         ])->assertRedirect(route('login'));
         $this->assertTrue(Hash::check('New-Unique-Password!2027', $user->fresh()->password));
-        $this->assertNotNull($user->fresh()->email_verified_at);
+        $this->assertNotNull($user->fresh()->pnd_account_activated_at);
+        $this->assertNull($user->fresh()->email_verified_at);
     }
 
     public function test_inactive_record_is_not_provisioned_and_reactivation_is_governed(): void
@@ -111,6 +112,27 @@ class IncomingTraineeLifecycleTest extends TestCase
             $this->postJson(route('admin.users.access-link.send', $id), ['purpose' => 'account_setup'])->assertForbidden();
         }
         $this->assertSame('Active', User::findOrFail($id)->incoming_status);
+    }
+
+    public function test_incoming_directory_reports_both_lifecycle_states_after_reload(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $this->actingAs($admin)->postJson(route('admin.users.incoming.store'), $this->trainee())->assertCreated();
+        $this->postJson(route('admin.users.incoming.store'), $this->trainee([
+            'status' => 'Inactive', 'employeeId' => 'TRN-TEST-002',
+            'email' => 'inactive@example.test', 'name' => 'Inactive Trainee',
+        ]))->assertCreated();
+
+        $response = $this->get(route('admin.users.index'))->assertOk();
+        $version = $response->viewData('page')['version'] ?? '';
+        $rows = $this->get(route('admin.users.index'), [
+            'X-Inertia' => 'true', 'X-Inertia-Version' => $version,
+            'X-Inertia-Partial-Component' => 'UserManagement',
+            'X-Inertia-Partial-Data' => 'directoryPayload',
+        ])->assertOk()->assertJsonCount(2, 'props.directoryPayload.initialUserDirectoryState.incomingRecords')
+            ->json('props.directoryPayload.initialUserDirectoryState.incomingRecords');
+        $this->assertSame('Not Provisioned', collect($rows)->firstWhere('lifecycleStatus', 'Inactive')['accountStatus']);
+        $this->assertSame('Pending Activation', collect($rows)->firstWhere('lifecycleStatus', 'Active')['accountStatus']);
     }
 
     public function test_canonical_seeder_preserves_existing_credentials_and_inactive_status(): void

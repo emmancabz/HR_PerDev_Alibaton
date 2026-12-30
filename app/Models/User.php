@@ -81,6 +81,7 @@ class User extends Authenticatable implements PasskeyUser
             'pnd_access_changed_at' => 'datetime',
             'incoming_start_date' => 'date',
             'pnd_account_provisioned_at' => 'datetime',
+            'pnd_account_activated_at' => 'datetime',
         ];
     }
 
