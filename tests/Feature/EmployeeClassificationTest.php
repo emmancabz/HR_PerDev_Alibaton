@@ -11,7 +11,7 @@ class EmployeeClassificationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_classification_uses_actual_hire_date_and_first_anniversary(): void
+    public function test_classification_uses_actual_hire_date_and_six_month_threshold(): void
     {
         $this->travelTo(now('Asia/Manila')->setDate(2027, 1, 15)->setTime(12, 0));
         $admin = User::factory()->create(['role' => UserRole::Admin]);
@@ -22,9 +22,9 @@ class EmployeeClassificationTest extends TestCase
         $this->assertSame('Hire date not recorded', $employee->employeeClassification());
 
         $this->actingAs($admin)->patchJson(route('admin.users.hire-date.update', $employee), [
-            'hireDate' => '2026-01-16', 'reason' => 'Verified original hire record.',
+            'hireDate' => '2026-07-16', 'reason' => 'Verified original hire record.',
         ])->assertOk()->assertJsonPath('data.employeeClassification', 'New Employee');
-        $this->assertSame('2026-01-16', $employee->fresh()->pnd_hire_date->toDateString());
+        $this->assertSame('2026-07-16', $employee->fresh()->pnd_hire_date->toDateString());
         $this->assertDatabaseHas('security_audit_events', ['event_type' => 'PERSONNEL_HIRE_DATE_UPDATED', 'user_id' => $admin->id]);
         $this->patchJson(route('admin.users.hire-date.update', $employee), [
             'hireDate' => '2028-01-16', 'reason' => 'Attempted future hire date.',

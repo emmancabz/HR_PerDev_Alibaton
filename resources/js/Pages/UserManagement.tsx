@@ -3200,7 +3200,7 @@ function UserManagement() {
                         <label className="block text-xs font-semibold text-slate-600">Verification / reason
                             <textarea required minLength={8} value={hireDateReason} onChange={(event) => setHireDateReason(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
                         </label>
-                        <p className="text-xs text-slate-500">Use the actual authorized hire date, not the P&D account creation date. New employees become existing employees on their first anniversary.</p>
+                        <p className="text-xs text-slate-500">Use the actual authorized hire date, not the P&D account creation date. New employees are below six months from their actual hire date. At six months, they become existing employees.</p>
                         <button type="submit" disabled={hireDateSaving} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{hireDateSaving ? 'Saving…' : 'Save Hire Date'}</button>
                     </form>
                 </Modal>

@@ -154,9 +154,9 @@ class User extends Authenticatable implements PasskeyUser
     {
         if ($this->person_type !== 'Employee') return null;
         if (! $this->pnd_hire_date) return 'Hire date not recorded';
-        $anniversary = $this->pnd_hire_date->addYearNoOverflow()->toDateString();
+        $sixMonthThreshold = $this->pnd_hire_date->addMonthsNoOverflow(6)->toDateString();
 
-        return $anniversary <= now('Asia/Manila')->toDateString()
+        return $sixMonthThreshold <= now('Asia/Manila')->toDateString()
             ? 'Existing Employee' : 'New Employee';
     }
 
