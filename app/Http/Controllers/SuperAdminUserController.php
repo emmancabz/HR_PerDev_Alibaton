@@ -238,6 +238,12 @@ class SuperAdminUserController extends Controller
         $previous = (string) ($user->pnd_access_status ?: 'Active');
         $next = $validated['status'];
 
+        if ($next === 'Active' && $user->employment_status === 'Inactive') {
+            throw ValidationException::withMessages([
+                'account' => 'Inactive personnel cannot receive active P&D access.',
+            ]);
+        }
+
         if ($previous === $next) {
             return response()->json([
                 'data' => [
