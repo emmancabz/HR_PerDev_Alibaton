@@ -24,6 +24,31 @@ class UserManagementStateController extends Controller
         private readonly CanonicalWorkforceReference $workforceReference,
     ) {}
 
+    public function updateHireDate(Request $request, User $user): JsonResponse
+    {
+        $actor = $request->user();
+        abort_unless($actor?->role === UserRole::Admin, 403);
+        abort_unless($user->hasPersonnelIdentity() && $user->role !== UserRole::SuperAdmin
+            && $user->person_type === 'Employee' && ! $user->archived_at && ! $user->anonymized_at, 404);
+        $data = $request->validate([
+            'hireDate' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.now('Asia/Manila')->toDateString()],
+            'reason' => ['required', 'string', 'min:8', 'max:1000'],
+        ]);
+        DB::transaction(function () use ($request, $actor, $user, $data): void {
+            $user->forceFill(['pnd_hire_date' => $data['hireDate']])->save();
+            $this->audit->record($request, 'PERSONNEL_HIRE_DATE_UPDATED', 'Success', $actor, [
+                'subject_user_id' => $user->id,
+                'reason_hash' => hash('sha256', $data['reason']),
+            ]);
+        });
+
+        return response()->json(['data' => [
+            'databaseId' => $user->id,
+            'hireDate' => $user->pnd_hire_date?->toDateString(),
+            'employeeClassification' => $user->employeeClassification(),
+        ]]);
+    }
+
     public function updateAccess(Request $request, User $user): JsonResponse
     {
         $actor = $request->user();

@@ -49,6 +49,27 @@ class TrainingWorkflowTest extends TestCase
         $this->training->createProgram($this->admin, $invalid);
     }
 
+    public function test_training_arrangements_are_persisted_and_exposed_to_learners(): void
+    {
+        [$program, $session, $enrollment] = $this->scheduledEnrollment();
+        foreach (['In-house Onsite', 'In-house Offsite', 'External'] as $arrangement) {
+            $updated = $this->training->saveSession($this->admin, $program, [
+                'label' => $session->label,
+                'startsAt' => $session->starts_at,
+                'endsAt' => $session->ends_at,
+                'venue' => $session->venue,
+                'capacity' => $session->capacity,
+                'facilitatorId' => $this->facilitator->id,
+                'deliveryArrangement' => $arrangement,
+                'status' => 'Scheduled',
+            ], $session);
+            $this->assertSame($arrangement, $updated->delivery_arrangement);
+            $state = $this->training->state($this->participant);
+            $learnerEnrollment = collect($state['enrollments'])->firstWhere('id', $enrollment->id);
+            $this->assertSame($arrangement, $learnerEnrollment['sessions'][0]['deliveryArrangement']);
+        }
+    }
+
     public function test_hr2_contract_never_auto_finalizes_training_attendance(): void
     {
         [$program, $session, $enrollment] = $this->scheduledEnrollment();

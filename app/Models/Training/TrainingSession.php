@@ -12,6 +12,8 @@ class TrainingSession extends Model
 {
     use HasUuids;
 
+    public const DELIVERY_ARRANGEMENTS = ['In-house Onsite', 'In-house Offsite', 'External'];
+
     protected $guarded = [];
 
     protected function casts(): array

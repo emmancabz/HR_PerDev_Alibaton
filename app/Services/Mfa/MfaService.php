@@ -146,7 +146,7 @@ class MfaService
             // session and therefore survives rotation without weakening replay
             // protection. Only its hash is persisted with the challenge.
             'request_session_hash' => hash('sha256', $bindingToken),
-            'expires_at' => now()->addSeconds(config('mfa.challenge_ttl_seconds', 180)),
+            'expires_at' => now()->addSeconds(config('mfa.challenge_ttl_seconds', 120)),
         ]);
 
         $this->event($request, $user, 'mfa.challenge.created', 'success', [

@@ -3,7 +3,7 @@
 $isLocal = env('APP_ENV', 'production') === 'local';
 
 return [
-    'challenge_ttl_seconds' => (int) env('MFA_CHALLENGE_TTL_SECONDS', 180),
+    'challenge_ttl_seconds' => (int) env('MFA_CHALLENGE_TTL_SECONDS', 120),
     'pending_login_ttl_seconds' => (int) env('MFA_PENDING_LOGIN_TTL_SECONDS', 900),
     'resend_cooldown_seconds' => (int) env(
         'MFA_RESEND_COOLDOWN_SECONDS',

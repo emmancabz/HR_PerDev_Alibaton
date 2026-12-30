@@ -44,6 +44,7 @@ class SettingsSecurityAndArchiveTest extends TestCase
     {
         $admin = $this->person('archive-admin', UserRole::Admin);
         $employee = $this->person('archive-subject', UserRole::User);
+        $employee->forceFill(['pnd_hire_date' => '2020-01-01'])->save();
         $request = Request::create('/governance/api/settings/accounts/'.$employee->id.'/archive', 'POST');
         $request->setUserResolver(fn () => $admin);
         $service = app(AccountArchiveService::class);
@@ -60,6 +61,7 @@ class SettingsSecurityAndArchiveTest extends TestCase
         $this->assertNotNull($employee->anonymized_at);
         $this->assertNull($employee->personnel_key);
         $this->assertNull($employee->employee_or_trainee_id);
+        $this->assertNull($employee->pnd_hire_date);
         $this->assertSame('Anonymized Personnel', $employee->name);
         $this->assertStringStartsWith('anonymized-', $employee->email);
         $this->assertDatabaseHas('users', ['id' => $employee->id]);

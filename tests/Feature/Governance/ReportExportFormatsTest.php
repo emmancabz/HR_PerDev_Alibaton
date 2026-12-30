@@ -11,7 +11,7 @@ class ReportExportFormatsTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_admin_can_export_csv_excel_json_and_print_formats(): void
+    public function test_admin_can_export_csv_excel_json_pdf_and_print_formats(): void
     {
         $admin = User::factory()->create([
             'role' => UserRole::Admin->value,
@@ -23,7 +23,7 @@ class ReportExportFormatsTest extends TestCase
             'employment_status' => 'Employee',
         ]);
 
-        foreach (['csv', 'excel', 'json', 'print'] as $format) {
+        foreach (['csv', 'excel', 'json', 'pdf', 'print'] as $format) {
             $response = $this->actingAs($admin)->get(route('governance.api.reports.export', [
                 'report' => 'workforce-development',
                 'format' => $format,
@@ -38,6 +38,11 @@ class ReportExportFormatsTest extends TestCase
                 $disposition,
                 (string) $response->headers->get('content-disposition')
             );
+
+            if ($format === 'pdf') {
+                $this->assertStringContainsString('application/pdf', (string) $response->headers->get('content-type'));
+                $this->assertStringStartsWith('%PDF-', $response->getContent());
+            }
 
             if ($format === 'print') {
                 $this->assertStringContainsString(

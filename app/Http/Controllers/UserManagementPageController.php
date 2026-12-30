@@ -27,11 +27,11 @@ class UserManagementPageController extends Controller
         $actor = $request->user();
         abort_unless(in_array($actor?->role, [UserRole::Admin, UserRole::HR], true), 403);
 
-        $warm = ReadModelCache::peek('users', $actor, ['directory-v3']);
+        $warm = ReadModelCache::peek('users', $actor, ['directory-v4', now('Asia/Manila')->toDateString()]);
 
         return Inertia::render('UserManagement', [
             'directoryPayload' => $warm ?? Inertia::defer(
-                fn (): array => ReadModelCache::remember('users', $actor, fn (): array => $this->directoryPayload($actor), ['directory-v3']),
+                fn (): array => ReadModelCache::remember('users', $actor, fn (): array => $this->directoryPayload($actor), ['directory-v4', now('Asia/Manila')->toDateString()]),
             ),
         ]);
     }
@@ -154,6 +154,8 @@ class UserManagementPageController extends Controller
             'accessRole' => $user->role->label(),
             'personType' => $user->person_type === 'Trainee' ? 'Trainee' : 'Employee',
             'employmentStatus' => $user->employment_status === 'Inactive' ? 'Inactive' : ($reference['employment_stage'] ?? ($user->employment_status ?: 'Active Employee')),
+            'hireDate' => $user->pnd_hire_date?->toDateString(),
+            'employeeClassification' => $user->employeeClassification(),
             'accountStatus' => $accountStatus,
             'activationStatus' => ($user->email_verified_at || $user->pnd_account_activated_at) ? 'Activated' : 'Invitation Pending',
             'authenticationStatus' => match ($accountStatus) {
@@ -231,6 +233,7 @@ class UserManagementPageController extends Controller
         if (! Schema::hasTable('security_audit_events')) return collect();
 
         $lifecycleEvents = [
+            'PERSONNEL_HIRE_DATE_UPDATED',
             'INCOMING_TRAINEE_CREATED',
             'INCOMING_TRAINEE_STATUS_CHANGED',
             'ACCOUNT_ACCESS_SUSPENDED',
@@ -268,6 +271,7 @@ class UserManagementPageController extends Controller
     private function eventLabel(string $eventType): string
     {
         return match ($eventType) {
+            'PERSONNEL_HIRE_DATE_UPDATED' => 'Verified hire date updated',
             'ACCOUNT_ACCESS_SUSPENDED' => 'P&D access suspended',
             'ACCOUNT_ACCESS_DEACTIVATED' => 'P&D access deactivated',
             'ACCOUNT_ACCESS_RESTORED' => 'P&D access restored',

@@ -147,6 +147,8 @@ type UserRecord = {
     accessRole: AccessRole;
     personType: PersonType;
     employmentStatus: EmploymentStatus;
+    hireDate?: string | null;
+    employeeClassification?: 'New Employee' | 'Existing Employee' | 'Hire date not recorded' | null;
     accountStatus: AccountStatus;
     activationStatus: ActivationStatus;
     authenticationStatus: 'Enabled' | 'Restricted' | 'Pending Setup';
@@ -522,7 +524,7 @@ type UserManagementPageProps = {
 
 const USER_DIRECTORY_CACHE_MAX_AGE_MS = 30 * 60 * 1000;
 
-const userDirectoryStorageKey = (actorId: number) => `pd:user-directory:v3:${actorId}`;
+const userDirectoryStorageKey = (actorId: number) => `pd:user-directory:v4:${actorId}`;
 
 function readPersistedUserDirectory(actorId: number): UserDirectoryPayload | null {
     if (typeof window === 'undefined' || !Number.isFinite(actorId) || actorId < 1) return null;
@@ -1263,6 +1265,7 @@ function UserDetailsDrawer({
     onRequestAction,
     onRequestSuspend,
     onRequestDeactivate,
+    onEditHireDate,
 }: {
     canManageAccounts: boolean;
     user: UserRecord;
@@ -1272,6 +1275,7 @@ function UserDetailsDrawer({
     onRequestAction: (action: PendingAction) => void;
     onRequestSuspend: (userId: string) => void;
     onRequestDeactivate: (userId: string) => void;
+    onEditHireDate: (user: UserRecord) => void;
 }) {
     const tabs: WorkspaceTab[] = canManageAccounts ? ['Overview', 'Account & Access', 'Development Profile', 'Activity & Audit'] : ['Overview', 'Development Profile'];
     const prefersReducedMotion = usePrefersReducedMotion();
@@ -1443,6 +1447,9 @@ function UserDetailsDrawer({
                                 {infoTile(Mail, 'Email', user.email)}
                                 {infoTile(UserCircle2, 'Person Type', <Badge type="person" value={user.personType} />)}
                                 {infoTile(Clock3, 'Employment Status', user.employmentStatus)}
+                                {user.personType === 'Employee' && infoTile(CalendarDays, 'Actual Hire Date', user.hireDate ?? 'Not recorded')}
+                                {user.personType === 'Employee' && infoTile(UserCircle2, 'Employee Classification', user.employeeClassification ?? 'Hire date not recorded')}
+                                {canManageAccounts && user.personType === 'Employee' && <button className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700" type="button" onClick={() => onEditHireDate(user)}>Record / Update Hire Date</button>}
                             </div>
 
                             <h4 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">Organization</h4>
@@ -2199,6 +2206,11 @@ function UserManagement() {
     const [roleFilter, setRoleFilter] = useState<AccessRoleFilter>('All');
     const [statusFilter, setStatusFilter] = useState<'All' | AccountStatus>('All');
     const [personTypeFilter, setPersonTypeFilter] = useState<'All' | PersonType>('All');
+    const [classificationFilter, setClassificationFilter] = useState('All');
+    const [hireDateTarget, setHireDateTarget] = useState<UserRecord | null>(null);
+    const [hireDate, setHireDate] = useState('');
+    const [hireDateReason, setHireDateReason] = useState('');
+    const [hireDateSaving, setHireDateSaving] = useState(false);
     const [departmentFilter, setDepartmentFilter] = useState<string>('All');
     const [positionFilter, setPositionFilter] = useState<string>('All');
     
@@ -2306,12 +2318,13 @@ function UserManagement() {
                 if (roleFilter !== 'All' && roleFilter !== 'Admin & HR' && u.accessRole !== roleFilter) return false;
                 if (statusFilter !== 'All' && u.accountStatus !== statusFilter) return false;
                 if (personTypeFilter !== 'All' && u.personType !== personTypeFilter) return false;
+                if (classificationFilter !== 'All' && (u.personType !== 'Employee' || (u.employeeClassification ?? 'Hire date not recorded') !== classificationFilter)) return false;
                 if (departmentFilter !== 'All' && u.department !== departmentFilter) return false;
                 if (positionFilter !== 'All' && u.position !== positionFilter) return false;
                 return true;
             })
             .sort((a, b) => a.fullName.localeCompare(b.fullName));
-    }, [nonArchivedUsers, roleFilter, statusFilter, personTypeFilter, departmentFilter, positionFilter]);
+    }, [nonArchivedUsers, roleFilter, statusFilter, personTypeFilter, departmentFilter, positionFilter, classificationFilter]);
 
     const totalPages = Math.max(1, Math.ceil(filteredUsers.length / ITEMS_PER_PAGE));
     const currentPage = Math.min(page, totalPages);
@@ -2337,13 +2350,14 @@ function UserManagement() {
             roleFilter === 'All'
             && statusFilter === 'All'
             && personTypeFilter === 'All'
+            && classificationFilter === 'All'
             && departmentFilter === 'All'
             && positionFilter === 'All';
 
         if (!filtersAreDefault) {
             setRoleFilter('All');
             setStatusFilter('All');
-            setPersonTypeFilter('All');
+            setPersonTypeFilter('All'); setClassificationFilter('All');
             setDepartmentFilter('All');
             setPositionFilter('All');
             return;
@@ -2371,6 +2385,7 @@ function UserManagement() {
         nonArchivedUsers,
         page,
         personTypeFilter,
+        classificationFilter,
         positionFilter,
         roleFilter,
         searchLocation,
@@ -2911,6 +2926,7 @@ function UserManagement() {
                     <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-900">{u.fullName}</p>
                         <p className="truncate text-xs text-slate-400">{u.position}</p>
+                        {u.personType === 'Employee' && <p className="truncate text-[11px] text-slate-500">{u.employeeClassification ?? 'Hire date not recorded'}</p>}
                     </div>
                 </div>
             ),
@@ -3046,6 +3062,9 @@ function UserManagement() {
                             <option value="All">All Person Types</option>
                             {PERSON_TYPE_OPTIONS.map((personType) => <option key={personType} value={personType}>{personType}</option>)}
                         </SystemSelect>
+                        <SystemSelect aria-label="Filter by Employee Classification" value={classificationFilter} onChange={(e) => { setClassificationFilter(e.target.value); setPage(1); }} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600">
+                            <option value="All">All Employee Classifications</option><option>New Employee</option><option>Existing Employee</option><option>Hire date not recorded</option>
+                        </SystemSelect>
                         <SystemSelect
                             aria-label="Filter by Account Status"
                             value={statusFilter}
@@ -3055,13 +3074,13 @@ function UserManagement() {
                             <option value="All">All Account Statuses</option>
                             {ACCOUNT_STATUS_OPTIONS.map((status) => <option key={status} value={status}>{status}</option>)}
                         </SystemSelect>
-                        {(roleFilter !== 'All' || statusFilter !== 'All' || personTypeFilter !== 'All' || departmentFilter !== 'All' || positionFilter !== 'All') && (
+                        {(roleFilter !== 'All' || statusFilter !== 'All' || personTypeFilter !== 'All' || classificationFilter !== 'All' || departmentFilter !== 'All' || positionFilter !== 'All') && (
                             <button
                                 type="button"
                                 onClick={() => {
                                     setRoleFilter('All');
                                     setStatusFilter('All');
-                                    setPersonTypeFilter('All');
+                                    setPersonTypeFilter('All'); setClassificationFilter('All');
                                     setDepartmentFilter('All');
                                     setPositionFilter('All');
                                     setPage(1);
@@ -3087,10 +3106,10 @@ function UserManagement() {
             {activeMajorTab === 'All Users' && (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 animate-in fade-in slide-in-from-bottom-2 duration-500">
                     <SummaryCard icon={Users} label="Total Personnel" value={summary.total} onClick={() => {
-                        setRoleFilter('All'); setStatusFilter('All'); setPersonTypeFilter('All'); setDepartmentFilter('All'); setPositionFilter('All'); setPage(1);
+                        setRoleFilter('All'); setStatusFilter('All'); setPersonTypeFilter('All'); setClassificationFilter('All'); setDepartmentFilter('All'); setPositionFilter('All'); setPage(1);
                     }} />
                     <SummaryCard icon={ShieldCheck} label="Privileged Accounts" value={summary.privileged} onClick={() => {
-                        setRoleFilter('Admin & HR'); setStatusFilter('All'); setPersonTypeFilter('All'); setDepartmentFilter('All'); setPositionFilter('All'); setPage(1);
+                        setRoleFilter('Admin & HR'); setStatusFilter('All'); setPersonTypeFilter('All'); setClassificationFilter('All'); setDepartmentFilter('All'); setPositionFilter('All'); setPage(1);
                     }} />
                     <SummaryCard icon={UserCircle2} label="Employee Accounts" value={summary.employees} onClick={() => {
                         setRoleFilter('All'); setStatusFilter('All'); setPersonTypeFilter('Employee'); setDepartmentFilter('All'); setPositionFilter('All'); setPage(1);
@@ -3128,6 +3147,7 @@ function UserManagement() {
                                     onRequestAction={requestAction}
                                     onRequestSuspend={setSuspendTargetUserId}
                                     onRequestDeactivate={setDeactivateTargetUserId}
+                                    onEditHireDate={(user) => { setHireDateTarget(user); setHireDate(user.hireDate ?? ''); setHireDateReason(''); }}
                                 />
                             </>
                         ) : null}
@@ -3159,6 +3179,32 @@ function UserManagement() {
                 )}
 
             </div>
+            {canManageAccounts && hireDateTarget && (
+                <Modal title={`Actual Hire Date — ${hireDateTarget.fullName}`} onClose={() => setHireDateTarget(null)}>
+                    <form className="space-y-3" onSubmit={async (event) => {
+                        event.preventDefault();
+                        if (!hireDateTarget.databaseId || hireDateSaving) return;
+                        setHireDateSaving(true);
+                        try {
+                            await axios.patch(`/admin/users/${hireDateTarget.databaseId}/hire-date`, { hireDate, reason: hireDateReason });
+                            pushToast('success', 'Verified hire date saved.');
+                            setHireDateTarget(null);
+                            reloadDirectory();
+                        } catch (error) {
+                            pushToast('warning', directoryApiError(error));
+                        } finally { setHireDateSaving(false); }
+                    }}>
+                        <label className="block text-xs font-semibold text-slate-600">Actual hire date
+                            <input type="date" required value={hireDate} onChange={(event) => setHireDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+                        </label>
+                        <label className="block text-xs font-semibold text-slate-600">Verification / reason
+                            <textarea required minLength={8} value={hireDateReason} onChange={(event) => setHireDateReason(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+                        </label>
+                        <p className="text-xs text-slate-500">Use the actual authorized hire date, not the P&D account creation date. New employees are below six months from their actual hire date. At six months, they become existing employees.</p>
+                        <button type="submit" disabled={hireDateSaving} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{hireDateSaving ? 'Saving…' : 'Save Hire Date'}</button>
+                    </form>
+                </Modal>
+            )}
             {canManageAccounts && incomingCreateOpen && (
                 <Modal title="Add Incoming Trainee" onClose={() => setIncomingCreateOpen(false)}>
                     <form onSubmit={(event) => { event.preventDefault(); void createIncoming(); }} className="space-y-3">
