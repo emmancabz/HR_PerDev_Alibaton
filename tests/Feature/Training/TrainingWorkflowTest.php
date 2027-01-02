@@ -61,13 +61,49 @@ class TrainingWorkflowTest extends TestCase
                 'capacity' => $session->capacity,
                 'facilitatorId' => $this->facilitator->id,
                 'deliveryArrangement' => $arrangement,
+                'externalTrainingProvider' => $arrangement === 'External' ? 'Example Training Organization' : null,
                 'status' => 'Scheduled',
             ], $session);
             $this->assertSame($arrangement, $updated->delivery_arrangement);
+            $provider = $arrangement === 'External' ? 'Example Training Organization' : null;
+            $this->assertSame($provider, $updated->external_training_provider);
             $state = $this->training->state($this->participant);
             $learnerEnrollment = collect($state['enrollments'])->firstWhere('id', $enrollment->id);
             $this->assertSame($arrangement, $learnerEnrollment['sessions'][0]['deliveryArrangement']);
+            $this->assertSame($provider, $learnerEnrollment['sessions'][0]['externalTrainingProvider']);
         }
+    }
+
+    public function test_external_training_requires_a_provider_and_preserves_it_on_reschedule(): void
+    {
+        [$program, $session] = $this->scheduledEnrollment();
+        $payload = [
+            'label' => $session->label,
+            'startsAt' => $session->starts_at,
+            'endsAt' => $session->ends_at,
+            'venue' => 'External Training Center',
+            'capacity' => $session->capacity,
+            'externalFacilitatorName' => 'External Trainer',
+            'deliveryArrangement' => 'External',
+            'status' => 'Scheduled',
+        ];
+
+        try {
+            $this->training->saveSession($this->admin, $program, $payload, $session);
+            $this->fail('External training was saved without a provider.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('externalTrainingProvider', $exception->errors());
+        }
+
+        $updated = $this->training->saveSession($this->admin, $program, $payload + [
+            'externalTrainingProvider' => 'Example Training Organization',
+        ], $session);
+        $this->assertSame('Example Training Organization', $updated->external_training_provider);
+        $updated = $this->training->saveSession($this->admin, $program, $payload, $updated);
+        $this->assertSame('Example Training Organization', $updated->external_training_provider);
+        $payload['deliveryArrangement'] = 'In-house Offsite';
+        $updated = $this->training->saveSession($this->admin, $program, $payload, $updated);
+        $this->assertNull($updated->external_training_provider);
     }
 
     public function test_hr2_contract_never_auto_finalizes_training_attendance(): void
