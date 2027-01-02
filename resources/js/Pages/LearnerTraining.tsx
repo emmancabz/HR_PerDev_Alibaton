@@ -920,16 +920,7 @@ function TraineeSchedule({
     const exportRows = rows.map(({ enrollment, session }) => {
         const program = state.programs.find((row) => row.id === enrollment.programId);
         const endsAt = (session as any).endsAt ?? (session as any).ends_at ?? null;
-        const mode = firstTextTraining(
-            (session as any).modality,
-            (session as any).mode,
-            (session as any).deliveryMode,
-            (session as any).delivery_mode,
-            (program as any)?.modality,
-            (program as any)?.mode,
-            (program as any)?.deliveryMode,
-            (program as any)?.delivery_mode,
-        ) || '—';
+        const mode = session.deliveryArrangement ?? 'Type not recorded';
         const trainer = firstTextTraining(
             (session as any).facilitator,
             (session as any).facilitatorName,
@@ -955,7 +946,7 @@ function TraineeSchedule({
             session: session.label || 'Session',
             mode,
             venue: session.venue || 'Venue TBA',
-            trainer,
+            trainer: session.deliveryArrangement === 'External' ? `${trainer} · ${session.externalTrainingProvider ?? 'Provider not recorded'}` : trainer,
             status: session.sessionStatus || enrollment.status,
         };
     });
@@ -1102,7 +1093,7 @@ function TraineeSchedule({
                                                     <td className="px-4 py-3 text-slate-700">{formatTimeOnly(session.startsAt)} - {formatTimeOnly(endsAt)}</td>
                                                     <td className="px-4 py-3 font-semibold text-slate-700">{session.label || 'Session'}</td>
                                                     <td className="px-4 py-3 text-slate-600">{session.venue || 'Venue TBA'}<span className="block text-xs text-slate-500">{session.deliveryArrangement ?? 'Type not recorded'}</span></td>
-                                                    <td className="px-4 py-3 text-slate-600">{trainer}</td>
+                                                    <td className="px-4 py-3 text-slate-600">{trainer}{session.deliveryArrangement === 'External' && <span className="block text-xs text-slate-500">{session.externalTrainingProvider ?? 'Provider not recorded'}</span>}</td>
                                                     <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${trainingScheduleStatusTone(session.attendance?.trainingStatus ?? 'Pending')}`}>{session.attendance?.trainingStatus ?? 'Pending'}</span></td>
                                                     <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${trainingScheduleStatusTone(session.sessionStatus || enrollment.status)}`}>{session.sessionStatus || enrollment.status}</span></td>
                                                 </tr>

@@ -67,6 +67,7 @@ class TrainingStateController extends Controller
             'endsAt' => ['required', 'date', 'after:startsAt'],
             'venue' => ['required', 'string', 'max:255'],
             'deliveryArrangement' => ['sometimes', 'required', 'in:In-house Onsite,In-house Offsite,External'],
+            'externalTrainingProvider' => ['nullable', 'string', 'max:255'],
             'capacity' => ['required', 'integer', 'between:1,5000'],
             'facilitatorId' => ['nullable', 'integer', 'exists:users,id', 'required_without:externalFacilitatorName'],
             'externalFacilitatorName' => ['nullable', 'string', 'max:255', 'required_without:facilitatorId'],
@@ -86,6 +87,7 @@ class TrainingStateController extends Controller
             'sessions.*.endsAt' => ['required', 'date'],
             'sessions.*.venue' => ['required', 'string', 'max:255'],
             'sessions.*.deliveryArrangement' => ['sometimes', 'required', 'in:In-house Onsite,In-house Offsite,External'],
+            'sessions.*.externalTrainingProvider' => ['nullable', 'string', 'max:255'],
             'sessions.*.facilitatorId' => ['nullable', 'integer', 'exists:users,id'],
             'sessions.*.externalFacilitatorName' => ['nullable', 'string', 'max:255'],
         ]);
@@ -327,6 +329,7 @@ class TrainingStateController extends Controller
             'endsAt' => ['required', 'date', 'after:startsAt'],
             'venue' => ['required', 'string', 'max:255'],
             'deliveryArrangement' => ['sometimes', 'required', 'in:In-house Onsite,In-house Offsite,External'],
+            'externalTrainingProvider' => ['nullable', 'string', 'max:255'],
             'capacity' => ['required', 'integer', 'between:1,5000'],
             'facilitatorId' => ['nullable', 'integer', 'exists:users,id'],
             'externalFacilitatorName' => ['nullable', 'string', 'max:255'],

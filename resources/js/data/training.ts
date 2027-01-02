@@ -38,6 +38,7 @@ export type TrainingSession = {
     endsAt: string;
     venue: string;
     deliveryArrangement?: TrainingDeliveryArrangement | null;
+    externalTrainingProvider?: string | null;
     capacity: number;
     facilitatorId: number | null;
     facilitator: string | null;
@@ -93,6 +94,7 @@ export type EnrollmentSession = {
     endsAt: string;
     venue: string;
     deliveryArrangement?: TrainingDeliveryArrangement | null;
+    externalTrainingProvider?: string | null;
     facilitator: string | null;
     sessionStatus: SessionStatus;
     participationStatus: string;

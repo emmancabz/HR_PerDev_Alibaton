@@ -381,6 +381,12 @@ class TrainingService
             if ($arrangement !== null && ! in_array($arrangement, TrainingSession::DELIVERY_ARRANGEMENTS, true)) {
                 throw ValidationException::withMessages(['deliveryArrangement' => 'Choose a recognized training delivery arrangement.']);
             }
+            $provider = $arrangement === 'External'
+                ? (trim((string) ($data['externalTrainingProvider'] ?? $session?->external_training_provider)) ?: null)
+                : null;
+            if ($arrangement === 'External' && ($provider === null || mb_strlen($provider) > 255)) {
+                throw ValidationException::withMessages(['externalTrainingProvider' => 'Provide the external training provider or organization (up to 255 characters).']);
+            }
             $payload = [
                 'program_id' => $program->id,
                 'label' => trim($data['label']),
@@ -388,6 +394,7 @@ class TrainingService
                 'ends_at' => $data['endsAt'],
                 'venue' => trim($data['venue']),
                 'delivery_arrangement' => $arrangement,
+                'external_training_provider' => $provider,
                 'capacity' => (int) $data['capacity'],
                 'facilitator_id' => $facilitatorId,
                 'external_facilitator_name' => $external,
@@ -618,6 +625,7 @@ class TrainingService
                 'endsAt' => $data['endsAt'],
                 'venue' => $data['venue'],
                 'deliveryArrangement' => $data['deliveryArrangement'] ?? null,
+                'externalTrainingProvider' => $data['externalTrainingProvider'] ?? null,
                 'capacity' => (int) $data['capacity'],
                 'facilitatorId' => $data['facilitatorId'] ?? null,
                 'externalFacilitatorName' => $data['externalFacilitatorName'] ?? null,
@@ -1331,6 +1339,7 @@ class TrainingService
                 'endsAt' => $session->ends_at?->toIso8601String(),
                 'venue' => $session->venue,
                 'deliveryArrangement' => $session->delivery_arrangement,
+                'externalTrainingProvider' => $session->external_training_provider,
                 'capacity' => $session->capacity,
                 'facilitatorId' => $session->facilitator_id,
                 'facilitator' => $session->facilitator?->name ?? $session->external_facilitator_name,
@@ -1368,6 +1377,7 @@ class TrainingService
                 'endsAt' => $link->session?->ends_at?->toIso8601String(),
                 'venue' => $link->session?->venue,
                 'deliveryArrangement' => $link->session?->delivery_arrangement,
+                'externalTrainingProvider' => $link->session?->external_training_provider,
                 'facilitator' => $link->session?->facilitator?->name ?? $link->session?->external_facilitator_name,
                 'sessionStatus' => $link->session?->status,
                 'participationStatus' => $link->status,

@@ -704,6 +704,7 @@ function TrainingDetails({ row, canManage, canFinalize, busy, onAddParticipants,
             <Summary icon={CalendarDays} label="Schedule" value={formatDateTime(row.session.startsAt)} />
             <Summary icon={MapPin} label="Venue" value={row.session.venue} />
             <Summary icon={CalendarCheck2} label="Training delivery type" value={row.session.deliveryArrangement ?? "Not recorded"} />
+            {row.session.deliveryArrangement === "External" && <Summary icon={CalendarCheck2} label="External training provider" value={row.session.externalTrainingProvider ?? "Not recorded"} />}
             <Summary icon={UserCheck} label="Facilitator" value={row.session.facilitator ?? "Not assigned"} />
             <Summary icon={Users} label="Participants" value={`${row.participants.length} / ${row.session.capacity}`} />
         </div>
@@ -745,6 +746,7 @@ function CreateSessionModal({ state, busy, error, onClose, onCreate }: { state: 
     const [endsAt, setEndsAt] = useState(defaultDateTime(1, 16));
     const [venue, setVenue] = useState("");
     const [deliveryArrangement, setDeliveryArrangement] = useState<TrainingDeliveryArrangement>("In-house Onsite");
+    const [externalTrainingProvider, setExternalTrainingProvider] = useState("");
     const [facilitatorId, setFacilitatorId] = useState("");
     const [external, setExternal] = useState("");
     const [scheduleMode, setScheduleMode] = useState<"single" | "quarterly">("single");
@@ -757,11 +759,12 @@ function CreateSessionModal({ state, busy, error, onClose, onCreate }: { state: 
     const endTime = endsAt.slice(11, 16);
     const quarterlyDates = scheduleMode === "quarterly" ? quarterWeekdayDates(quarterYear, quarter, weekdays) : [];
     const enrolledCount = selectedCourse?.enrolledCount ?? 0;
-    const valid = Boolean(courseId && enrolledCount > 0 && label.trim() && startsAt && endsAt && venue.trim() && (facilitatorId || external.trim()) && (scheduleMode === "single" || (weekdays.length > 0 && quarterlyDates.length > 0 && startTime && endTime && endTime > startTime)));
+    const valid = Boolean(courseId && enrolledCount > 0 && label.trim() && startsAt && endsAt && venue.trim() && (deliveryArrangement !== "External" || externalTrainingProvider.trim()) && (facilitatorId || external.trim()) && (scheduleMode === "single" || (weekdays.length > 0 && quarterlyDates.length > 0 && startTime && endTime && endTime > startTime)));
     const toggleWeekday = (day: number) => setWeekdays((current) => current.includes(day) ? current.filter((value) => value !== day) : [...current, day].sort((a, b) => a - b));
     const commonPayload = {
         venue: venue.trim(),
         deliveryArrangement,
+        externalTrainingProvider: deliveryArrangement === "External" ? externalTrainingProvider.trim() : null,
         facilitatorId: facilitatorId ? Number(facilitatorId) : null,
         externalFacilitatorName: facilitatorId ? null : external.trim() || null,
     };
@@ -784,6 +787,7 @@ function CreateSessionModal({ state, busy, error, onClose, onCreate }: { state: 
             <div className="md:col-span-2"><div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Automatic participants</p><p className="mt-1 text-xs font-bold text-slate-800">{selectedCourse?.title ?? "Choose a Learning course"}</p></div><StatusPill value={enrolledCount > 0 ? `${enrolledCount} Enrolled` : "No Enrollments"} /></div><p className="mt-2 text-[11px] leading-5 text-slate-500">{enrolledCount > 0 ? `All ${enrolledCount} currently enrolled learner${enrolledCount === 1 ? "" : "s"} will be assigned to every generated training session automatically. The roster is captured when you schedule.` : "This course must have at least one active enrolled learner before Training can be scheduled."}</p></div></div>
             <div className="md:col-span-2"><Field label="Session name" required><input className={input} value={label} onChange={(event) => setLabel(event.target.value)} /></Field></div>
             <Field label="Training delivery type" required><SystemSelect className={input} value={deliveryArrangement} onChange={(event) => setDeliveryArrangement(event.target.value as TrainingDeliveryArrangement)}>{TRAINING_DELIVERY_ARRANGEMENTS.map((value) => <option key={value} value={value}>{value}</option>)}</SystemSelect></Field>
+            {deliveryArrangement === "External" && <div className="md:col-span-2"><Field label="External training provider / organization" required><input className={input} value={externalTrainingProvider} onChange={(event) => setExternalTrainingProvider(event.target.value)} maxLength={255} /></Field></div>}
             <Field label="Schedule pattern" required><SystemSelect className={input} value={scheduleMode} onChange={(event) => setScheduleMode(event.target.value as "single" | "quarterly")}><option value="single">Single session</option><option value="quarterly">Quarterly recurring schedule</option></SystemSelect></Field>
             {scheduleMode === "quarterly" ? <Field label="Quarter" required><div className="grid grid-cols-2 gap-2"><SystemSelect className={input} value={quarterYear} onChange={(event) => setQuarterYear(Number(event.target.value))}>{[quarterYear - 1, quarterYear, quarterYear + 1].map((year) => <option key={year} value={year}>{year}</option>)}</SystemSelect><SystemSelect className={input} value={quarter} onChange={(event) => setQuarter(Number(event.target.value))}>{[1, 2, 3, 4].map((value) => <option key={value} value={value}>Q{value}</option>)}</SystemSelect></div></Field> : <div />}
             {scheduleMode === "single" ? <><Field label="Start" required><input className={input} type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></Field><Field label="End" required><input className={input} type="datetime-local" value={endsAt} min={startsAt} onChange={(event) => setEndsAt(event.target.value)} /></Field></> : <><Field label="Daily start time" required><input className={input} type="time" value={startTime} onChange={(event) => setStartsAt(`${startsAt.slice(0, 10)}T${event.target.value}`)} /></Field><Field label="Daily end time" required><input className={input} type="time" value={endTime} onChange={(event) => setEndsAt(`${endsAt.slice(0, 10)}T${event.target.value}`)} /></Field><div className="md:col-span-2"><Field label="Training days" required hint="Use the same weekly pattern within the selected quarter."><div className="flex flex-wrap gap-2">{[[0, "Sunday"], [1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"]].map(([day, name]) => <label key={day} className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"><input type="checkbox" checked={weekdays.includes(Number(day))} onChange={() => toggleWeekday(Number(day))} />{name}</label>)}</div></Field></div><div className="md:col-span-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5"><p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">Quarterly schedule preview</p><p className="mt-1 text-xs font-bold text-slate-700">{quarterlyDates.length} session{quarterlyDates.length === 1 ? "" : "s"} · Q{quarter} {quarterYear}</p><p className="mt-1 text-[10px] text-slate-500">Only today or future dates are generated. The course enrollment snapshot is assigned to every generated session.</p></div></>}
@@ -858,13 +862,14 @@ function ScheduleTrainingModal({ state, group, busy, error, onClose, onSchedule 
     const [endsAt, setEndsAt] = useState(defaultDateTime(1, 16));
     const [venue, setVenue] = useState("");
     const [deliveryArrangement, setDeliveryArrangement] = useState<TrainingDeliveryArrangement>("In-house Onsite");
+    const [externalTrainingProvider, setExternalTrainingProvider] = useState("");
     const [capacity, setCapacity] = useState(Math.max(1, schedulable.length));
     const [facilitatorId, setFacilitatorId] = useState("");
     const [externalFacilitatorName, setExternalFacilitatorName] = useState("");
     const selectedProgram = programs.find((program) => program.id === programId);
     const facilitators = state.personnel.filter((person) => person.personType !== "Trainee");
     const toggle = (id: string) => setSelectedIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
-    const valid = Boolean(programId && startsAt && endsAt && venue.trim() && selectedIds.length && capacity >= selectedIds.length && (facilitatorId || externalFacilitatorName.trim()));
+    const valid = Boolean(programId && startsAt && endsAt && venue.trim() && (deliveryArrangement !== "External" || externalTrainingProvider.trim()) && selectedIds.length && capacity >= selectedIds.length && (facilitatorId || externalFacilitatorName.trim()));
 
     return (
         <AppModal
@@ -887,6 +892,7 @@ function ScheduleTrainingModal({ state, group, busy, error, onClose, onSchedule 
                             endsAt,
                             venue: venue.trim(),
                             deliveryArrangement,
+                            externalTrainingProvider: deliveryArrangement === "External" ? externalTrainingProvider.trim() : null,
                             capacity,
                             facilitatorId: facilitatorId ? Number(facilitatorId) : null,
                             externalFacilitatorName: facilitatorId ? null : externalFacilitatorName.trim() || null,
@@ -920,6 +926,7 @@ function ScheduleTrainingModal({ state, group, busy, error, onClose, onSchedule 
                             </Field>
                         </div>
                         <Field label="Training delivery type" required><SystemSelect className={input} value={deliveryArrangement} onChange={(event) => setDeliveryArrangement(event.target.value as TrainingDeliveryArrangement)}>{TRAINING_DELIVERY_ARRANGEMENTS.map((value) => <option key={value} value={value}>{value}</option>)}</SystemSelect></Field>
+            {deliveryArrangement === "External" && <div className="md:col-span-2"><Field label="External training provider / organization" required><input className={input} value={externalTrainingProvider} onChange={(event) => setExternalTrainingProvider(event.target.value)} maxLength={255} /></Field></div>}
                         <Field label="Start" required>
                             <input className={input} type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} />
                         </Field>
@@ -988,11 +995,12 @@ function RescheduleModal({ state, row, busy, error, onClose, onSave }: { state: 
     const [endsAt, setEndsAt] = useState(toDateTimeLocal(row.session.endsAt));
     const [venue, setVenue] = useState(row.session.venue);
     const [deliveryArrangement, setDeliveryArrangement] = useState<TrainingDeliveryArrangement | "">(row.session.deliveryArrangement ?? "");
+    const [externalTrainingProvider, setExternalTrainingProvider] = useState(row.session.externalTrainingProvider ?? "");
     const [capacity, setCapacity] = useState(row.session.capacity);
     const [facilitatorId, setFacilitatorId] = useState(row.session.facilitatorId ? String(row.session.facilitatorId) : "");
     const [external, setExternal] = useState(row.session.externalFacilitatorName ?? "");
     const facilitators = state.personnel.filter((person) => person.personType !== "Trainee");
-    const valid = Boolean(startsAt && endsAt && venue.trim() && capacity >= row.participants.length && (facilitatorId || external.trim()));
+    const valid = Boolean(startsAt && endsAt && venue.trim() && (deliveryArrangement !== "External" || externalTrainingProvider.trim()) && capacity >= row.participants.length && (facilitatorId || external.trim()));
 
     return (
         <AppModal
@@ -1004,7 +1012,7 @@ function RescheduleModal({ state, row, busy, error, onClose, onSave }: { state: 
             footer={
                 <>
                     <button type="button" className={button} onClick={onClose} disabled={busy}>Cancel</button>
-                    <button type="button" className={primary} disabled={busy || !valid} onClick={() => void onSave({ label: row.session.label, startsAt, endsAt, venue: venue.trim(), ...(deliveryArrangement ? { deliveryArrangement } : {}), capacity, facilitatorId: facilitatorId ? Number(facilitatorId) : null, externalFacilitatorName: facilitatorId ? null : external.trim() || null, enrollmentClosesAt: row.session.enrollmentClosesAt, status: "Scheduled" })}>
+                    <button type="button" className={primary} disabled={busy || !valid} onClick={() => void onSave({ label: row.session.label, startsAt, endsAt, venue: venue.trim(), ...(deliveryArrangement ? { deliveryArrangement } : {}), externalTrainingProvider: deliveryArrangement === "External" ? externalTrainingProvider.trim() : null, capacity, facilitatorId: facilitatorId ? Number(facilitatorId) : null, externalFacilitatorName: facilitatorId ? null : external.trim() || null, enrollmentClosesAt: row.session.enrollmentClosesAt, status: "Scheduled" })}>
                         {busy ? "Saving…" : "Save Schedule"}
                     </button>
                 </>
@@ -1015,6 +1023,7 @@ function RescheduleModal({ state, row, busy, error, onClose, onSave }: { state: 
                 <Field label="Start" required><input className={input} type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} /></Field>
                 <Field label="End" required><input className={input} type="datetime-local" value={endsAt} min={startsAt} onChange={(event) => setEndsAt(event.target.value)} /></Field>
                 <Field label="Training delivery type" required><SystemSelect className={input} value={deliveryArrangement} onChange={(event) => setDeliveryArrangement(event.target.value as TrainingDeliveryArrangement)}><option value="">Not recorded — select type</option>{TRAINING_DELIVERY_ARRANGEMENTS.map((value) => <option key={value} value={value}>{value}</option>)}</SystemSelect></Field>
+                {deliveryArrangement === "External" && <div className="md:col-span-2"><Field label="External training provider / organization" required><input className={input} value={externalTrainingProvider} onChange={(event) => setExternalTrainingProvider(event.target.value)} maxLength={255} /></Field></div>}
                 <div className="md:col-span-2"><Field label="Venue / location" required><input className={input} value={venue} onChange={(event) => setVenue(event.target.value)} /></Field></div>
                 <Field label="Facilitator" required>
                     <SystemSelect className={input} value={facilitatorId} onChange={(event) => setFacilitatorId(event.target.value)}>
