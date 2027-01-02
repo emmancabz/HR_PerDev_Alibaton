@@ -33,9 +33,6 @@ class PasswordController extends Controller
             $user->forceFill([
                 'password' => Hash::make($validated['password']),
                 'remember_token' => Str::random(60),
-                'pnd_account_activated_at' => $user->pnd_account_activated_at ?? now(),
-                'pnd_setup_code_digest' => null,
-                'pnd_setup_code_expires_at' => null,
             ])->save();
 
             DB::table(config('session.table', 'sessions'))

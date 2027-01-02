@@ -59,8 +59,6 @@ class NewPasswordController extends Controller
                         'remember_token' => Str::random(60),
                         // Password recovery can use a separate mailbox; it is not proof of login-email ownership.
                         'pnd_account_activated_at' => $user->pnd_account_activated_at ?? now(),
-                        'pnd_setup_code_digest' => null,
-                        'pnd_setup_code_expires_at' => null,
                     ])->save();
 
                     DB::table(config('session.table', 'sessions'))
