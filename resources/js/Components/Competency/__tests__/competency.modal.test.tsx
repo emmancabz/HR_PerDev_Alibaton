@@ -259,7 +259,10 @@ describe("Competency modal overlay regression", () => {
         );
         const user = userEvent.setup();
         await user.type(screen.getByLabelText(/Cycle Name/), "Overlay-safe Assessment Cycle");
-        await user.type(screen.getByLabelText(/Assessment Window End/), "2026-12-31");
+        const startDate = (screen.getByLabelText(/Assessment Window Start/) as HTMLInputElement).value;
+        const endDate = new Date(`${startDate}T00:00:00Z`);
+        endDate.setUTCDate(endDate.getUTCDate() + 30);
+        await user.type(screen.getByLabelText(/Assessment Window End/), endDate.toISOString().slice(0, 10));
         await user.selectOptions(
             screen.getByRole("combobox", { name: /Assignment Method/ }),
             "Reporting Relationship",
