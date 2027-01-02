@@ -88,6 +88,8 @@ class UserManagementStateController extends Controller
             ])->save();
 
             if ($next !== 'Active') {
+                $user->forceFill(['pnd_setup_code_digest' => null, 'pnd_setup_code_expires_at' => null])->save();
+                Password::broker()->deleteToken($user);
                 DB::table('sessions')->where('user_id', $user->id)->delete();
             }
 

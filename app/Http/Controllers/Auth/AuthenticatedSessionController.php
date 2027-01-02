@@ -6,6 +6,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Services\Mfa\MfaService;
+use App\Services\Personnel\TemporaryAccountSetup;
 use App\Services\Security\SecurityAuditService;
 use App\Models\SecuritySessionActivity;
 use Illuminate\Http\RedirectResponse;
@@ -29,6 +30,10 @@ class AuthenticatedSessionController extends Controller
     {
         $user = $request->authenticate();
         $request->session()->forget('mfa');
+        if ($request->usedSetupPassword()) {
+            app(TemporaryAccountSetup::class)->sendSetupLink($request, $user, (string) $request->input('password'));
+            return redirect()->route('password.request')->with('status', 'Check your registered email for your secure setup link. Create a new password before signing in.');
+        }
         $requiresMfa = $mfa->requiresMfa($user);
 
         if ($requiresMfa) {

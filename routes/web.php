@@ -250,6 +250,7 @@ Route::middleware('auth')->group(function () {
     // User-governance mutation endpoints remain under /admin, but authorization is enforced
     // inside the controller so JSON callers receive a true 403 instead of a role-redirect 302.
     Route::prefix('admin')->name('admin.')->group(function () {
+        Route::post('/users/temporary-setup', [\App\Http\Controllers\TemporaryAccountSetupController::class, 'store'])->middleware(['recent-auth', 'throttle:5,1', 'invalidate.read:users'])->name('users.temporary-setup');
         Route::post('/users/incoming', [IncomingTraineeController::class, 'store'])->middleware('invalidate.read:users')->name('users.incoming.store');
         Route::patch('/users/{user}/incoming-status', [IncomingTraineeController::class, 'updateStatus'])->middleware('invalidate.read:users')->name('users.incoming.status');
         Route::patch('/users/{user}/hire-date', [UserManagementStateController::class, 'updateHireDate'])->middleware('invalidate.read:users')->name('users.hire-date.update');
