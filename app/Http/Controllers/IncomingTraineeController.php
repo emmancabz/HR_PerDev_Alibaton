@@ -119,6 +119,8 @@ class IncomingTraineeController extends Controller
             }
             if (! $active) {
                 $attributes['remember_token'] = Str::random(60);
+                $attributes['pnd_setup_code_digest'] = null;
+                $attributes['pnd_setup_code_expires_at'] = null;
                 DB::table(config('session.table', 'sessions'))->where('user_id', $user->id)->delete();
                 MfaLoginChallenge::query()->where('user_id', $user->id)
                     ->whereIn('status', ['pending', 'approved'])->update(['status' => 'expired']);

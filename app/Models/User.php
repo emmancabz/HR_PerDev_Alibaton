@@ -52,7 +52,7 @@ use Laravel\Passkeys\PasskeyAuthenticatable;
     'retention_expires_at',
     'anonymized_at',
 ])]
-#[Hidden(['password', 'remember_token', 'totp_secret', 'password_recovery_email'])]
+#[Hidden(['password', 'remember_token', 'totp_secret', 'password_recovery_email', 'pnd_setup_code_digest', 'pnd_setup_code_expires_at'])]
 class User extends Authenticatable implements PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -83,6 +83,7 @@ class User extends Authenticatable implements PasskeyUser
             'pnd_hire_date' => 'immutable_date',
             'pnd_account_provisioned_at' => 'datetime',
             'pnd_account_activated_at' => 'datetime',
+            'pnd_setup_code_expires_at' => 'datetime',
         ];
     }
 
