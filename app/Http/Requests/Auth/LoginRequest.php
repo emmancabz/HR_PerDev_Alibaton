@@ -3,7 +3,6 @@
 namespace App\Http\Requests\Auth;
 
 use App\Models\User;
-use App\Services\Personnel\TemporaryAccountSetup;
 use App\Services\Security\SecurityAuditService;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -15,13 +14,6 @@ use Illuminate\Validation\ValidationException;
 
 class LoginRequest extends FormRequest
 {
-    private bool $usedSetupPassword = false;
-
-    public function usedSetupPassword(): bool
-    {
-        return $this->usedSetupPassword;
-    }
-
     public function authorize(): bool
     {
         return true;
@@ -63,11 +55,7 @@ class LoginRequest extends FormRequest
             ->whereRaw('LOWER(email) = ?', [$email])
             ->first();
 
-        $password = (string) $this->input('password');
-        $normalPassword = $user && Hash::check($password, $user->password);
-        $this->usedSetupPassword = ! $normalPassword && $user
-            && app(TemporaryAccountSetup::class)->matches($user, $password);
-        if (! $normalPassword && ! $this->usedSetupPassword) {
+        if (! $user || ! Hash::check((string) $this->input('password'), $user->password)) {
             RateLimiter::hit(
                 $this->throttleKey(),
                 (int) config('security_auth.login_decay_seconds', 900),

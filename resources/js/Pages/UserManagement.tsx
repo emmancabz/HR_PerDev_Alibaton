@@ -2251,19 +2251,6 @@ function UserManagement() {
     });
 
     const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
-    const [setupDialog, setSetupDialog] = useState(false);
-    const [setupBusy, setSetupBusy] = useState(false);
-    const [setupCredentials, setSetupCredentials] = useState<{ name: string; email: string; temporaryPassword: string; expiresAt: string }[] | null>(null);
-    async function issueTemporarySetup() {
-        setSetupBusy(true);
-        try {
-            const result = await axios.post('/admin/users/temporary-setup');
-            setSetupCredentials(result.data.data.credentials);
-            reloadDirectory();
-        } catch (error) {
-            pushToast('warning', directoryApiError(error));
-        } finally { setSetupBusy(false); }
-    }
     const [suspendTargetUserId, setSuspendTargetUserId] = useState<string | null>(null);
     const [deactivateTargetUserId, setDeactivateTargetUserId] = useState<string | null>(null);
     const [verificationTargetId, setVerificationTargetId] = useState<string | null>(null);
@@ -3036,7 +3023,6 @@ function UserManagement() {
     return (
         <div className="app-page app-page-enter space-y-5">
             <HeaderFilters>
-                {activeMajorTab === 'All Users' && canManageAccounts && <button type="button" onClick={() => { setSetupCredentials(null); setSetupDialog(true); }} className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white">Issue Temporary Passwords</button>}
                 {activeMajorTab === 'All Users' && (
                     <>
                         <SystemSelect
@@ -3193,21 +3179,6 @@ function UserManagement() {
                 )}
 
             </div>
-            {canManageAccounts && setupDialog && (
-                <Modal title="Temporary Account Setup" onClose={() => { if (!setupBusy) { setSetupDialog(false); setSetupCredentials(null); } }}>
-                    <div className="space-y-3 text-sm">
-                        {setupCredentials === null ? <>
-                            <p>Issue unique, one-hour setup passwords for active personnel whose accounts show no completed activation or sign-in. Existing passwords and roles are not changed. No email is sent until the recipient uses their temporary password.</p>
-                            <p className="text-xs text-slate-500">The credentials are shown once. Distribute them privately. Recipients must verify their registered email and set a new password before signing in.</p>
-                            <button type="button" disabled={setupBusy} onClick={() => void issueTemporarySetup()} className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">{setupBusy ? 'Issuing…' : 'Issue Setup Passwords'}</button>
-                        </> : <>
-                            <p className="font-semibold">{setupCredentials.length} temporary password(s) issued.</p>
-                            {setupCredentials.length > 0 && <div className="max-h-96 overflow-auto"><table className="w-full text-left text-xs"><thead><tr><th className="p-2">Personnel / email</th><th className="p-2">Temporary password</th></tr></thead><tbody>{setupCredentials.map((row) => <tr key={row.email} className="border-t"><td className="p-2">{row.name}<br />{row.email}</td><td className="p-2 font-mono">{row.temporaryPassword}</td></tr>)}</tbody></table></div>}
-                            <p className="text-xs text-slate-500">Passwords expire after one hour and cannot be retrieved once this window is closed. Use the regular setup invitation for any accounts that require manual verification.</p>
-                        </>}
-                    </div>
-                </Modal>
-            )}
             {canManageAccounts && hireDateTarget && (
                 <Modal title={`Actual Hire Date — ${hireDateTarget.fullName}`} onClose={() => setHireDateTarget(null)}>
                     <form className="space-y-3" onSubmit={async (event) => {
